@@ -124,8 +124,14 @@
     var chips=items.filter(function(x){return x.n===null&&x!==codeIt&&x.v.length<=22&&CHIP_RE.test(x.l)&&title.indexOf(x.v)<0;}).slice(0,4).map(function(x){return '<span class="kn-hc'+chipCls(x.l,x.v)+'">'+(valIc(x.l,x.v)||((icOf(x.l)||'')+' '))+esc(x.v)+'</span>';});
     var ic='';for(var i=0;i<items.length&&!ic;i++)ic=icOf(items[i].l);if(cap){var m=cap.match(/^\s*([^\w\s一-鿿]{1,3})/);if(m)ic=m[1];}
     var top=KN_HASTOP;   /* 頁面自己在上面放了照片區塊（acKeynoteTop）時，表頭不再重複放圖示 */
-    return headHtml({photo:photo,icon:ic,code:code,title:title,chips:chips,cap:cap,pos:idx>=0?'<b>'+(idx+1)+'</b> / '+total:'',noPhoto:!!top&&!photo});
+    var q=[];if(!photo){if(code)q.push(code);items.forEach(function(x){if(/工號|emp|staff|姓名|name|員工|人員|保安|警衛|guard|清潔|cleaner|司機|driver|ឈ្មោះ/i.test(x.l)&&x.v&&x.v.length<=40)q.push(x.v);});String(title||'').split(/\s*[·•|｜\-–]\s*/).forEach(function(t){if(t&&t.length>=3)q.push(t);});}
+    var h=headHtml({photo:photo,icon:ic,code:code,title:title,chips:chips,cap:cap,pos:idx>=0?'<b>'+(idx+1)+'</b> / '+total:'',noPhoto:!!top&&!photo});
+    return q.length?h.replace('<div class="kn-ph" aria-hidden="true">','<div class="kn-ph" aria-hidden="true" data-empq="'+esc(JSON.stringify(q.slice(0,8)))+'">'):h;
   }
+  /* 2026-11-29 Paul：保安考勤等名單的卡片要有員工照片 → 用工號／姓名對 PSJHR，對到就換成照片，點照片開共用員工卡 */
+  function psjl(cb,n){if(window.PSJLinks&&window.PSJLinks.findEmp)return cb(window.PSJLinks);if(!document.getElementById('psjLinksJs')&&!document.querySelector('script[src*="psj-links.js"]')){var x=document.createElement('script');x.id='psjLinksJs';x.src='https://saintdou-weng.github.io/PSJERP/psj-links.js?v=14';x.async=true;(document.head||document.documentElement).appendChild(x);}if((n||0)<25)setTimeout(function(){psjl(cb,(n||0)+1)},400);}
+  function empPh(root){try{var ns=root.querySelectorAll('.kn-ph[data-empq]');if(!ns.length)return;psjl(function(P){[].forEach.call(ns,function(n){var q;try{q=JSON.parse(n.getAttribute('data-empq'))}catch(e){return}n.removeAttribute('data-empq');
+    P.findEmp(q).then(function(no){if(!no||!n.isConnected)return;P.photoOf(no).then(function(u){if(!n.isConnected)return;var im=document.createElement('img');im.className='kn-ph';im.alt='';im.title='點了看員工卡';im.style.cursor='pointer';if(u)im.src=u;else{n.title='點了看員工卡';n.style.cursor='pointer';n.onclick=function(e){e.stopPropagation();P.empCard(no)};return}im.onclick=function(e){e.stopPropagation();P.empCard(no)};n.replaceWith(im);});});});});}catch(e){}}
   var KN_ROW=null,KN_HASTOP=false,KN_T=[];
   function rowSec(row,rows0){KN_ROW=row;
     var table=row.closest('table');if(!table)return null;
@@ -160,7 +166,7 @@
   function append(){
     if(!SRC||NEXT>=SRC.n)return false;var o=null;try{o=SRC.build(NEXT);}catch(e){}
     var el=document.createElement('section');el.className='kn-sec';el.setAttribute('data-i',NEXT);
-    el.innerHTML=o?o.hd+o.body:'';el.__T=o?o.T:[];el.__title=o?o.title:'';el.__cap=o?o.cap:'';
+    el.innerHTML=o?o.hd+o.body:'';el.__T=o?o.T:[];el.__title=o?o.title:'';el.__cap=o?o.cap:'';empPh(el);
     var end=sc.querySelector('.kn-end');if(NEXT>FIRST){var dv=document.createElement('div');dv.className='kn-div';dv.innerHTML='<span>▼ '+(NEXT+1)+' / '+SRC.n+(el.__title?' · '+esc(el.__title).slice(0,40):'')+'</span>';if(end)sc.insertBefore(dv,end);else sc.appendChild(dv);}if(end)sc.insertBefore(el,end);else sc.appendChild(el);
     showPane(el);NEXT++;
     if(NEXT>=SRC.n&&!sc.querySelector('.kn-end')){var p=document.createElement('p');p.className='kn-end';p.textContent='— 最後一筆 End of list —';sc.appendChild(p);}
@@ -169,7 +175,7 @@
   function fill(){var g=0;while(sc&&sc.scrollTop+sc.clientHeight>=sc.scrollHeight-600&&g++<5&&append()){}}
   /* v9（Paul 11/25）往上滑也能回到前面幾筆：捲到頂附近就把上一筆接在最上面，畫面不跳 */
   function prepend(){if(!SRC||!sc||FIRST<=0)return false;var k=FIRST-1,o=null;try{o=SRC.build(k);}catch(e){}
-    var el=document.createElement('section');el.className='kn-sec';el.setAttribute('data-i',k);el.innerHTML=o?o.hd+o.body:'';el.__T=o?o.T:[];el.__title=o?o.title:'';el.__cap=o?o.cap:'';
+    var el=document.createElement('section');el.className='kn-sec';el.setAttribute('data-i',k);el.innerHTML=o?o.hd+o.body:'';el.__T=o?o.T:[];el.__title=o?o.title:'';el.__cap=o?o.cap:'';empPh(el);
     var first=sc.querySelector('.kn-sec'),dv=document.createElement('div');dv.className='kn-div';dv.innerHTML='<span>▼ '+(k+2)+' / '+SRC.n+(first&&first.__title?' · '+esc(first.__title).slice(0,40):'')+'</span>';
     var h0=sc.scrollHeight;sc.insertBefore(dv,first);sc.insertBefore(el,dv);showPane(el);FIRST=k;sc.scrollTop+=sc.scrollHeight-h0;var tp=sc.querySelector('.kn-top-hint');if(tp){if(FIRST<=0)tp.remove();else sc.insertBefore(tp,sc.firstChild);}return true;}
   function showPane(el){var ps=el.querySelectorAll('.kn-pane'),hit=false;[].forEach.call(ps,function(p){var on=p.dataset.p===KN_TAB;p.classList.toggle('on',on);if(on)hit=true;});if(!hit&&ps[0])ps[0].classList.add('on');}
