@@ -123,6 +123,8 @@
     if(code&&title.indexOf(code)===0){var t2=title.slice(code.length).replace(/^\s*[·\-–]\s*/,'');if(t2)title=t2;}   /* 編號已經獨立一行，名稱裡不再重複 */
     var chips=items.filter(function(x){return x.n===null&&x!==codeIt&&x.v.length<=22&&CHIP_RE.test(x.l)&&title.indexOf(x.v)<0;}).slice(0,4).map(function(x){return '<span class="kn-hc'+chipCls(x.l,x.v)+'">'+(valIc(x.l,x.v)||((icOf(x.l)||'')+' '))+esc(x.v)+'</span>';});
     var ic='';for(var i=0;i<items.length&&!ic;i++)ic=icOf(items[i].l);if(cap){var m=cap.match(/^\s*([^\w\s一-鿿]{1,3})/);if(m)ic=m[1];}
+    /* 11/29 Paul：每一筆自己的類別圖示優先（例：💡 緊急照明、🚨 煙霧探測器），不要全部都用表頭的同一個圖示 */
+    try{var ER=new RegExp('^\\s*(\\p{Extended_Pictographic}\\uFE0F?)','u'),own=String(title||'').match(ER);if(!own)items.some(function(x){if(/設備|類型|類別|種類|type|category|kind|ប្រភេទ/i.test(x.l)){own=String(x.v||'').match(ER);}return !!own;});if(own)ic=own[1];}catch(e){}
     var top=KN_HASTOP;   /* 頁面自己在上面放了照片區塊（acKeynoteTop）時，表頭不再重複放圖示 */
     var q=[];if(!photo){if(code)q.push(code);items.forEach(function(x){if(/工號|emp|staff|姓名|name|員工|人員|保安|警衛|guard|清潔|cleaner|司機|driver|ឈ្មោះ/i.test(x.l)&&x.v&&x.v.length<=40)q.push(x.v);});String(title||'').split(/\s*[·•|｜\-–]\s*/).forEach(function(t){if(t&&t.length>=3)q.push(t);});}
     var h=headHtml({photo:photo,icon:ic,code:code,title:title,chips:chips,cap:cap,pos:idx>=0?'<b>'+(idx+1)+'</b> / '+total:'',noPhoto:!!top&&!photo});
