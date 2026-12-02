@@ -36,7 +36,7 @@
       var r = { fresh: 0, approved: [], rejected: [], pending: [], total: (items || []).length };
       (items || []).forEach(function (it) {
         var k = String(it.itemId || it.key || ''), v = hit(d.led, k);
-        if (v) { (st(v) === 'approved' ? r.approved : r.rejected).push({ name: it.name || k, at: v.at || '', b: v.b || '' }); return; }
+        if (v) { (st(v) === 'approved' ? r.approved : r.rejected).push({ name: it.name || k, key: k, at: v.at || '', b: v.b || '' }); return; }
         if (d.pend[k]) { r.pending.push({ name: it.name || k, b: d.pend[k] }); return; }
         r.fresh++;
       });
@@ -70,6 +70,13 @@
       if (!m) { box.className = 'text-[11px] leading-relaxed text-emerald-700'; box.textContent = '✔ ' + L(lang, (r.total > 1 ? r.total + ' 筆都是新的' : '這筆是新的') + '，可以送出。', (r.total > 1 ? 'All ' + r.total + ' items are' : 'This item is') + ' new and can be sent.', 'ធាតុ ' + r.total + ' ថ្មី អាចផ្ញើបាន'); return r; }
       box.className = 'text-[11px] leading-relaxed font-semibold rounded-lg px-3 py-2 ' + (m.block ? 'bg-amber-50 text-amber-800 border border-amber-200' : 'bg-sky-50 text-sky-800 border border-sky-200');
       box.innerHTML = (m.block ? '🛈 ' : 'ℹ️ ') + esc(m.text);
+      /* 2026-12-02 Paul：人事不小心按了退回，調整後要能再發——有退回的項目就給「↻ 重送已退回」按鈕（頁面提供 onResubmit 時） */
+      if (r.rejected.length && typeof o.onResubmit === 'function') {
+        var rb = document.createElement('button'); rb.type = 'button'; rb.className = 'ml-2 mt-1 text-[11px] font-bold px-2.5 py-1 rounded-lg bg-rose-600 text-white';
+        rb.textContent = '↻ ' + L(lang, '重送已退回（' + r.rejected.length + ' 筆，開新核可單）', 'Resubmit rejected (' + r.rejected.length + ')', 'ផ្ញើឡើងវិញ (' + r.rejected.length + ')');
+        rb.onclick = function () { rb.disabled = true; delete CACHE[o.module]; o.onResubmit(r.rejected.map(function (x) { return x.key; })); };
+        box.appendChild(rb);
+      }
       if (m.block && btn) { btn.disabled = true; btn.className = o.disabledClass || 'flex-1 text-xs font-bold px-3 py-2.5 rounded-lg bg-slate-200 text-slate-400 cursor-not-allowed'; }
       return r;
     }).catch(function () {

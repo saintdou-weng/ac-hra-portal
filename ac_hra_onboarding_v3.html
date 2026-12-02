@@ -72,9 +72,9 @@ tbody tr:hover{background:#f8fafc}
 </style>
 <script src="shared/hra-report.js?v=2" defer></script>
 <script src="shared/nssf-rules.js?v=1"></script>
-<script src="shared/settle-parse.js?v=2"></script>
+<script src="shared/settle-parse.js?v=3"></script>
 <script src="shared/hra-unsent.js?v=6"></script>
-<script src="shared/appr-precheck.js?v=1"></script>
+<script src="shared/appr-precheck.js?v=2"></script>
 <script src="shared/join-pay.js?v=1"></script>
 <script src="shared/hrpay-tg-visual.js?v=20261118a"></script>
 <script src="shared/period-list.js?v=2"></script>
@@ -2714,16 +2714,24 @@ function apprStats(p,scope){
   });
   return {ok:ok,no:no,pend:pend};
 }
+/* 2026-12-02 退回的項目重送：記重送次數（存在 DEC，跟著雲端同步），重畫預覽後就能送出新核可單 */
+function obResubmit(keys){
+  var p=el('tg-period').value, all=[];['resign','join'].forEach(function(){});
+  var d=periodData(p);(d.R||[]).concat(d.J||[]).forEach(function(r){var pfx=(d.R||[]).indexOf(r)>=0?'R':'J',dt=pfx==='R'?r.resignDate:r.joinDate,base=pfx+'|'+(r.empId||'')+'|'+String(dt||'').slice(0,10);
+    if(keys.some(function(k){return String(k).split('#R')[0]===base;})){var x=DEC[r._k]||{};DEC[r._k]={resub:(+x.resub||0)+1,at:new Date().toISOString(),prev:{d:x.d||'',note:x.note||'',at:x.at||''}};all.push(r.empId);}});
+  saveDec();try{if(typeof cloudUpload==='function')cloudUpload({silent:true})}catch(e){}
+  toast(L('已改回待核 ','Back to pending ')+all.length+L(' 筆，可以再送出（會開新核可單）',' — you can send again (new card)'));previewTg();
+}
 function buildApprovalItems(p,scope){
   scope=scope||_tgScope||'both';
   var d=periodData(p), items=[];
   /* ★ 核可 key 不直接用 _k：匯入的是 'R|工號'（沒日期），線上新增的是 'R|工號|離職日'，
      同一個人兩種格式，帳本會漏擋；而且沒日期表示回鍋員工二次離職會被誤擋。
      這裡一律用「工號＋日期」重組，不動 _k（_k 仍供匯入合併使用）。 */
-  function apprKey(pfx,id,dt){ return pfx+'|'+(id||'')+'|'+(String(dt||'').slice(0,10)); }
+  function apprKey(pfx,id,dt,rk){ var k=pfx+'|'+(id||'')+'|'+(String(dt||'').slice(0,10)); var n=rk&&DEC[rk]&&+DEC[rk].resub||0; return n?k+'#R'+n:k; } /* 2026-12-02 重送：key 加 #R次數 → GAS 視為新項目、開新核可單 */
   if(scope!=='join') d.R.forEach(function(r){
     var x=DEC[r._k]||{}, jr=JOINS.filter(function(j){return String(j.empId||'')===String(r.empId||'')&&(!r.resignDate||String(j.joinDate||'')<=String(r.resignDate||''));}).sort(function(a,b){return String(b.joinDate||'').localeCompare(String(a.joinDate||''));})[0]||{}, jd=r.joinDate||jr.joinDate||'';
-    items.push({key:apprKey('R',r.empId,r.resignDate),kind:'resign',id:r.empId,name:r.name,
+    items.push({key:apprKey('R',r.empId,r.resignDate,r._k),kind:'resign',id:r.empId,name:r.name,
       dept:r.dept||'', group:lineOf(r), position:r.position||'',
       gender:r.gender||'', age:saneAge(r.age)||'', days:+r.workingDays||0,
       region:regionOf(r.remark||r.region||''), marital:r.marital||'',
@@ -2748,7 +2756,7 @@ function buildApprovalItems(p,scope){
   });
   if(scope!=='resign') d.J.forEach(function(r){
     var x=DEC[r._k]||{};
-    items.push({key:apprKey('J',r.empId,r.joinDate),kind:'join',id:r.empId,name:r.name,
+    items.push({key:apprKey('J',r.empId,r.joinDate,r._k),kind:'join',id:r.empId,name:r.name,
       dept:r.dept||'', group:lineOf(r), position:r.position||'',
       gender:r.gender||'', age:saneAge(r.age)||'', days:0,
       region:regionOf(r.remark||r.region||''), marital:r.marital||'',
@@ -2775,7 +2783,7 @@ function previewTg(){
     var items=buildApprovalItems(p,_tgScope);
     var sTag=_tgScope==='join'?'J':_tgScope==='resign'?'R':'B';
     extra+='\n\n— — — —\n'+L('核可批次','Batch')+'：OB-'+sTag+'-'+p.replace(/-/g,'')+'\n'+L('明細筆數','Items')+'：'+items.length;
-    if(window.HRAApprCheck)setTimeout(function(){HRAApprCheck.run({box:'tg-precheck',btn:'tg-send',module:'onboarding',items:items,lang:LANG});},0);   /* 10/30：先查哪些已核可／待核 */
+    if(window.HRAApprCheck)setTimeout(function(){HRAApprCheck.run({box:'tg-precheck',btn:'tg-send',module:'onboarding',items:items,lang:LANG,onResubmit:obResubmit});},0);   /* 10/30：先查哪些已核可／待核 */
   }else if(window.HRAApprCheck)HRAApprCheck.clear('tg-precheck');
   /* ★ 在核可模式下用日/週/月找離職，若同時有結算單能湊到更多人，明講出來。
      這是你踩過三次的坑：同一張結算單的人離職日各不同，按日曆期間永遠湊不齊。 */
