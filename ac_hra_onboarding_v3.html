@@ -1350,6 +1350,9 @@ function mergeInto(target,incoming){
         }
       }
       var keepId=ex.id, keepDec=ex._dec;
+      /* 2026-12-02：雲端舊版不可蓋掉本機較新的結算核算（重新匯入結算單後，自動同步把舊的「≠」算式又拉回來） */
+      var SF=['amount','settleSalary','meals','annualLeave','transport','settleDate','settleRemarks','settleDetail','settleCalc','settleVerified','settleAt'],keepS=null;
+      if(ex.settleAt&&String(ex.settleAt)>String(r.settleAt||'')){keepS={};SF.forEach(function(f){if(ex[f]!==undefined)keepS[f]=ex[f];});}
       if(window.HRAHRGovernance&&r.source==='excel'){
         var approved=!!(DEC&&DEC[k]&&DEC[k].d==='ok');
         var critical=r.joinDate!==undefined?['joinDate']:r.resignDate!==undefined?['resignDate','settleDate']:['settleDate'];
@@ -1357,6 +1360,7 @@ function mergeInto(target,incoming){
         Object.assign(ex,gm.record,{_k:k,id:keepId});
       }else Object.assign(ex,r,{_k:k,id:keepId});
       if(keepDec)ex._dec=keepDec;
+      if(keepS)Object.assign(ex,keepS);
       updated++;
     }else{
       /* v57: same employee + same movement type + a nearby but different Excel date
@@ -1421,6 +1425,7 @@ function attachSettlements(resigns,setts){
       if(!best.joinDate&&s.joinDate)best.joinDate=s.joinDate;
       if(!best.gender&&s.gender)best.gender=s.gender;
       if(s.detail){ best.settleDetail=s.detail; best.settleCalc=s.calc||''; best.settleVerified=!!s.verified; }
+      best.settleAt=new Date().toISOString();
       /* 舊資料：職稱欄曾被填成線別 → 搬到組別；職稱、到職日、性別、生日再從入職紀錄補 */
       if(isLineLike(best.position)){ if(!best.section||best.section===best.dept)best.section=best.position; best.position=''; }
       fillFromJoin(best);
