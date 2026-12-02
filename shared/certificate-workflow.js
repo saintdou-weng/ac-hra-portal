@@ -7,7 +7,7 @@ function certificateL(lang,zh,en,km){return lang==='en'?en:lang==='km'?(km||en):
 function certificateViewMonth(){return HRACertificateModel.monthAt(PERIOD_ANCHOR);}
 function certificateMonthView(month){return HRACertificateModel.asOf(STATE,month||certificateViewMonth());}
 function certificatesForMonth(month){return certificateMonthView(month).certificates||[];}
-function peopleForMonth(month){return certificateMonthView(month).people||[];}
+function peopleForMonth(month){const a=certificateMonthView(month).people||[];a.forEach(p=>{if(p&&!p.status)p.status='active';});/* 2026-12-02：狀態空白（線上編輯沒選）當作在職，不然從 11 月起就被「在職／有效」篩掉 */return a;}
 function certificateInView(c){const scope=document.getElementById('certScope')?.value||'current',on=HRACertificateModel.current(c);return scope==='all'||(scope==='history'?!on:on);}
 function certificateCanEdit(){if(certificateViewMonth()<HRACertificateModel.monthAt()){toast(tr('historicalReadOnly'));return false;}return true;}
 function saveCertificateRevision(reason){HRACertificateModel.saveRevision(STATE,{file:reason||'Online entry'});}
