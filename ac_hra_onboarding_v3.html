@@ -1292,15 +1292,17 @@ function parseSettleDetailSheet(rows,sheetName){
     /* 重算：薪資＋餐費＋年假＋交通＋全勤＋夜班＋假日＋OT＋good working ＝ 小計；小計 − 預支 ± NSSF − 稅 ＝ 應付
        2026-10-28 Paul 決定 NSSF「照表上正負號」：表上是負數＝扣款，正數＝退還／加回（例：5807 的 +5.90）。
        舊版一律當扣款，正數會算成 − 5.90 → 標成不符。 */
-    var plus=[d.salaryPay,d.meal,d.annualPay,d.travel,d.attBonus,d.nightShift,d.holiday,d.otTotal,d.goodWorking].map(function(v){return +v||0;});
+    /* 2026-12-02 Paul：Meal fee 和 Annual day 之間的金額欄（例「ប្រាក់លើកទឹកចិត្ត」獎勵金 $12）也算收入，原本漏算被標不符 */
+    d.incentive=0;if(cMeal>=0&&cAnnDay>cMeal+1){for(var ci=cMeal+1;ci<cAnnDay;ci++){var iv=num(r2[ci]);if(iv)d.incentive+=iv;}}d.incentive=Math.round(d.incentive*100)/100||null;
+    var plus=[d.salaryPay,d.meal,d.incentive,d.annualPay,d.travel,d.attBonus,d.nightShift,d.holiday,d.otTotal,d.goodWorking].map(function(v){return +v||0;});
     var gross=plus.reduce(function(a,b){return a+b;},0);
     var ded=(+d.advance||0)+Math.abs(+d.leave||0)+Math.abs(+d.absent||0);
     var nssf=+d.nssf||0, tax=+d.tax||0;
     var net=gross-ded+nssf-Math.abs(tax);
     d.recomputed=Math.round(net*100)/100;
-    d.verified=(d.grandTotal!==null&&Math.abs(d.recomputed-d.grandTotal)<=0.05)&&(d.totalNoOt===null||Math.abs((gross-(+d.otTotal||0)-(+d.goodWorking||0))-d.totalNoOt)<=0.05);
+    d.verified=(d.grandTotal!==null&&Math.abs(d.recomputed-d.grandTotal)<=0.05)&&(d.totalNoOt===null||Math.abs((gross-(+d.otTotal||0)-(+d.goodWorking||0))-d.totalNoOt)<=0.05||Math.abs((gross-(+d.otTotal||0)-(+d.goodWorking||0)-Math.abs(+d.leave||0)-Math.abs(+d.absent||0))-d.totalNoOt)<=0.05);
     var f=function(v){return (Math.round((+v||0)*100)/100).toString();};
-    var parts=[f(d.salaryPay)]; if(d.meal)parts.push(f(d.meal)+' '+L('餐','meal','អាហារ')); if(d.annualPay)parts.push(f(d.annualPay)+' '+L('年假','AL','ឈប់')+(d.annualDays?' '+f(d.annualDays)+'d':'')); if(d.travel)parts.push(f(d.travel)+' '+L('交通','travel','ធ្វើដំណើរ')); if(d.attBonus)parts.push(f(d.attBonus)+' '+L('全勤','attend.','វត្តមាន')); if(d.otTotal)parts.push(f(d.otTotal)+' OT'); if(d.nightShift)parts.push(f(d.nightShift)+' '+L('夜班','night','យប់')); if(d.holiday)parts.push(f(d.holiday)+' '+L('假日','holiday','បុណ្យ'));
+    var parts=[f(d.salaryPay)]; if(d.meal)parts.push(f(d.meal)+' '+L('餐','meal','អាហារ')); if(d.incentive)parts.push(f(d.incentive)+' '+L('獎勵金','incentive','លើកទឹកចិត្ត')); if(d.annualPay)parts.push(f(d.annualPay)+' '+L('年假','AL','ឈប់')+(d.annualDays?' '+f(d.annualDays)+'d':'')); if(d.travel)parts.push(f(d.travel)+' '+L('交通','travel','ធ្វើដំណើរ')); if(d.attBonus)parts.push(f(d.attBonus)+' '+L('全勤','attend.','វត្តមាន')); if(d.otTotal)parts.push(f(d.otTotal)+' OT'); if(d.nightShift)parts.push(f(d.nightShift)+' '+L('夜班','night','យប់')); if(d.holiday)parts.push(f(d.holiday)+' '+L('假日','holiday','បុណ្យ'));
     var calc=parts.join(' + ')+' = '+f(gross); if(d.advance)calc+=' − '+f(d.advance)+' '+L('預支','advance','បុរេប្រទាន'); if(nssf)calc+=(nssf<0?' − ':' + ')+f(Math.abs(nssf))+' NSSF'; if(tax)calc+=' − '+f(Math.abs(tax))+' '+L('稅','tax','ពន្ធ'); if(d.leave||d.absent)calc+=' − '+f(Math.abs(+d.leave||0)+Math.abs(+d.absent||0))+' '+L('缺勤','absent','អវត្តមាន');
     calc+=' = '+f(d.recomputed)+(d.verified?' ✔':' ≠ '+f(d.grandTotal));
     if(d.workDays!==null&&d.stdDays!==null)calc+=' · '+f(d.workDays)+'/'+f(d.stdDays)+'d';
