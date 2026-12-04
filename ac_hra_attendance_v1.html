@@ -1216,22 +1216,32 @@ function renderDept(){
       <td>${rateBadge(rate)}</td><td>${s.al}</td><td>${s.np}</td><td>${s.ml}</td><td>${s.join}</td><td>${s.resign}</td></tr>`;
   }).join('');
 
-  document.getElementById('genderBars').innerHTML=items.slice(0,20).map(s=>{const t=s.m+s.f,p=t?s.m/t*100:0;
-    const label=s.dept&&s.dept!==s.name?s.dept+' / '+s.name:s.name;
-    return`<div style="display:flex;align-items:center;gap:10px;margin-bottom:8px">
-      <div style="width:160px;font-size:11px;color:#6b7a9e;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${label}">${label}</div>
-      <div style="flex:1;height:14px;border-radius:4px;overflow:hidden;display:flex">
-        <div style="width:${p}%;background:#3b82f6"></div><div style="width:${100-p}%;background:#ec4899"></div>
-      </div>
-      <div style="font-size:10px;color:#8b95b8;white-space:nowrap"><span style="color:#e6007e;font-weight:700">♀ ${s.f}</span> <span style="color:#1a9ad6;font-weight:700">♂ ${s.m}</span></div>
-    </div>`;}).join('');
+  const genderBox=document.getElementById('genderBars');
+  const gf=n=>n==null?'—':Number(n).toLocaleString('en-US',{maximumFractionDigits:1});
+  const ge=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const gr=items.slice(0,20).map(s=>{
+    const daily=Object.entries(s.genderDays||{}).sort(([a],[b])=>a.localeCompare(b));
+    const valid=daily.filter(([d,rs])=>rs.length===1&&rs.every(r=>Number.isFinite(r.m)&&Number.isFinite(r.f)&&r.m>=0&&r.f>=0));
+    const ok=valid.length>0&&daily.length===valid.length;
+    return {s,daily,m:ok?valid.reduce((n,[d,r])=>n+r[0].m,0)/valid.length:null,f:ok?valid.reduce((n,[d,r])=>n+r[0].f,0)/valid.length:null,conflict:!ok};
+  });
+  genderBox.innerHTML='<p style="font-size:11px;color:#64748b;margin:0 0 10px">'+T(mode==='day'?'所選日考勤在職男女數；非男女實到數。':'有日報日期的日均在職男女數；非累計人數。','Daily report headcount by sex; multi-day periods show averages, not cumulative people.','ចំនួនបុគ្គលិកតាមរបាយការណ៍ប្រចាំថ្ងៃ')+'</p>'+gr.map(({s,m,f,conflict},i)=>{
+    const t=m==null||f==null?null:m+f,p=t>0?m/t*100:0,label=s.dept&&s.dept!==s.name?s.dept+' / '+s.name:s.name;
+    return `<button type="button" data-gender-index="${i}" class="hv-gender-row" style="display:flex;align-items:center;gap:8px;margin-bottom:8px;width:100%;text-align:left;border:1px solid #94a3b8;border-radius:7px;padding:7px;background:transparent;color:inherit"><span style="flex:1;min-width:65px;font-size:11px;overflow-wrap:anywhere">${ge(label)}</span><span class="hv-track" style="flex:1;min-width:44px;height:14px;border-radius:4px;overflow:hidden;display:flex">${t>0?`<span class="hv-fill" style="width:${p}%;height:100%;background:#3b82f6!important"></span><span class="hv-fill" style="width:${100-p}%;height:100%;background:#ec4899!important"></span>`:''}</span><span style="font-size:10px;white-space:nowrap"><span style="color:#e6007e;font-weight:700">♀ ${gf(f)}</span> <span style="color:#1a9ad6;font-weight:700">♂ ${gf(m)}</span>${conflict?' ⚠':''}</span></button>`;
+  }).join('');
+  genderBox.onclick=e=>{const b=e.target.closest('[data-gender-index]');if(!b)return;const g=gr[Number(b.dataset.genderIndex)];if(!g)return;
+    let dlg=document.getElementById('hv-gender-detail');if(!dlg){dlg=document.createElement('dialog');dlg.id='hv-gender-detail';dlg.style.cssText='width:min(440px,92vw);max-height:85vh;overflow:auto;padding:16px;border:2px solid #8195a9;border-radius:12px;background:#f3f7fa;color:#182b40';document.body.appendChild(dlg)}
+    dlg.innerHTML='<h3>'+ge(g.s.name)+'</h3><p>'+T('原始每日小計；重複或缺失資料不推算。','Original daily subtotals; conflicting or missing data is not estimated.','ទិន្នន័យប្រចាំថ្ងៃ')+'</p><div style="overflow:auto;max-height:55vh"><table class="dtbl"><thead><tr><th>Date</th><th>M</th><th>F</th><th>HC</th><th>Att.</th></tr></thead><tbody>'+g.daily.map(([date,rs])=>rs.map(r=>'<tr><td>'+ge(date)+(rs.length>1?' ⚠':'')+'</td><td>'+gf(r.m)+'</td><td>'+gf(r.f)+'</td><td>'+gf(r.m==null||r.f==null?null:r.m+r.f)+'</td><td>'+gf(r.att)+'</td></tr>').join('')).join('')+'</tbody></table></div><button type="button" data-close>'+T('關閉','Close','បិទ')+'</button>';
+    dlg.querySelector('[data-close]').onclick=()=>dlg.close();dlg.showModal();
+  };
 
   if(items.length){
     const chartItems=items.slice(0,24);
+    const chartCanvas=document.getElementById('cDeptCompare');if(chartCanvas?.parentElement)chartCanvas.parentElement.style.height=Math.max(230,chartItems.length*28+44)+'px';
     mk('cDeptCompare',{type:'bar',data:{
       labels:chartItems.map(s=>s.name.length>14?s.name.slice(0,14)+'…':s.name),
       datasets:[{label:T('出勤率%','Attendance Rate%','អត្រាវត្តមាន%'),data:chartItems.map(s=>s.report>0?+(s.att/s.report*100).toFixed(1):0),backgroundColor:chartItems.map(s=>{const r=s.report?s.att/s.report:0;return r>=.92?'#10b981':r>=.85?'#f59e0b':'#ef4444'}),borderRadius:3}]
-    },options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{min:70,max:100,ticks:{callback:v=>v+'%'}}}}});
+    },options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{min:0,max:100,ticks:{callback:v=>v+'%'}},y:{ticks:{autoSkip:false}}}}});
   }
 }
 
@@ -2021,6 +2031,8 @@ function aggregateSections(dates){
       for(const k of ['al','pl','sl','np','bus','fl','ml','idle','join','resign'])map[key][k]+=Number(r[k])||0;
       map[key].absent+=c.absent;
       map[key].days++;
+      (map[key].genderDays||(map[key].genderDays={}))[d]??=[];
+      map[key].genderDays[d].push({m:r.m==null||r.m===''?null:Number(r.m),f:r.f==null||r.f===''?null:Number(r.f),att:r.att==null||r.att===''?null:Number(r.att)});
     });
   });
   return Object.values(map).filter(s=>s.report>0).sort((a,b)=>b.report-a.report);
@@ -3307,7 +3319,7 @@ if(window.HRAAutoSync)HRAAutoSync.install({key:'attendance',push:function(o){ret
 </script>
 <!-- VRT swipe-tabs：左右滑動（手指／滑鼠拖曳）切換分頁，只聽手勢、不改資料 -->
 <script src="https://saintdou-weng.github.io/ac-admin/shared/swipe-tabs.js" defer></script>
-<script src="shared/ui-fx.js?v=6" defer></script>
+<script src="shared/ui-fx.js?v=20261204.1" defer></script>
 <script src="shared/row-keynote.js?v=47" defer></script>
 </body>
 </html>
