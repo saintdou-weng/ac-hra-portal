@@ -491,10 +491,12 @@ function setLang(l) {
   localStorage.setItem(LANG_KEY, l);
   document.querySelectorAll('.lb').forEach((b,i) => b.classList.toggle('on', ['zh','en','km'][i]===l));
   applyLang();
+  window.dispatchEvent(new CustomEvent('hra:langchange'));
   if (window.HomeSync) HomeSync.refreshLang();
 }
 
 function applyLang() {
+  document.documentElement.lang=LANG==='km'?'km':LANG==='en'?'en':'zh-Hant';
   document.getElementById('hTitle').textContent = t('title');
   const mainKeys= ['att','con','ob','mat','cal','mp','cv','ws','sal','ana'];
   // Update main label (mb-zh) based on lang
@@ -561,14 +563,14 @@ function getLocalCount() {
 }
 
 function updateStats(cloudSnaps) {
-  const total   = 9; // number of modules shown
+  const total   = document.querySelectorAll('.mod-grid a.mod-btn[href]').length; // actual visible modules
   const snapped = cloudSnaps ? Object.keys(cloudSnaps).filter(k => cloudSnaps[k]?.timestamp).length : 0;
   const totalRecs = getLocalCount();
   const timestamps = cloudSnaps
     ? Object.values(cloudSnaps).map(s=>s?.timestamp).filter(Boolean).sort().reverse()
     : [];
   document.getElementById('sTotal').textContent   = total;
-  document.getElementById('sSynced').textContent  = snapped ? snapped+'/'+total : '—';
+  document.getElementById('sSynced').textContent  = snapped ? snapped+' / '+MODS.length : '—';
   document.getElementById('sRecs').textContent    = totalRecs || '—';
   document.getElementById('sLast').textContent    = timestamps[0] ? fmtTs(timestamps[0]) : '—';
 }
@@ -777,7 +779,7 @@ function toast(msg, dur) {
 window.addEventListener('load',function(){setTimeout(run,1500);setInterval(run,600000);});})();</script>
 <!-- VRT swipe-tabs：左右滑動（手指／滑鼠拖曳）切換分頁，只聽手勢、不改資料 -->
 <script src="https://saintdou-weng.github.io/ac-admin/shared/swipe-tabs.js" defer></script>
-<script src="shared/ui-fx.js?v=20261204.1" defer></script>
+<script src="shared/ui-fx.js?v=20261204.2" defer></script>
 <script src="shared/row-keynote.js?v=47" defer></script>
 </body>
 </html>

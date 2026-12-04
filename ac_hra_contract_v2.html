@@ -1352,6 +1352,17 @@ function normalizeProbResult(r){
 }
 
 // ── Render probation table ────────────────────────────────
+
+function hraPeriodVisual(type,list){
+ const strip=document.getElementById(type==='prob'?'probKpiStrip':'contKpiStrip');if(!strip)return;
+ let box=document.getElementById('hv-period-'+type);if(!box){box=document.createElement('div');box.id='hv-period-'+type;box.className='hv-period-graph';strip.after(box)}
+ const prob=type==='prob',status=r=>prob?normalizeProbResult(r):r._computedStatus;
+ const defs=prob?[['passed','通過','Passed','ជាប់','#059669'],['failed','未通過','Failed','មិនជាប់','#dc2626'],['pending','待評估','Pending','រង់ចាំ','#d97706'],['extended','延長','Extended','ពន្យារ','#7c3aed']]:[['active','生效中','Active','មានសុពលភាព','#059669'],['expired','已過期','Expired','ផុតកំណត់','#dc2626'],['renewed','已續約','Renewed','បន្ត','#3b82f6'],['terminated','終止','Terminated','បញ្ចប់','#d97706']];
+ const known=new Set(defs.map(x=>x[0])),rows=defs.map(([key,zh,en,km,c])=>({key,label:ctL(zh,en,km),c,n:list.filter(r=>status(r)===key).length})),other=list.filter(r=>!known.has(status(r))).length;if(other)rows.push({key:'',label:ctL('其他','Other','ផ្សេងៗ'),c:'#64748b',n:other});
+ const esc=escapeHtml,total=list.length;box.innerHTML='<h3>'+ctL('本期狀態分布（與上方同期間）','Selected-period status (same as KPIs)','ស្ថានភាពរយៈពេលដែលបានជ្រើស')+' · '+total+'</h3><div class="hv-status-track">'+rows.filter(r=>r.n>0).map(r=>'<button type="button" class="hv-bar" data-vt="off" data-hv-status="'+esc(r.key)+'" title="'+esc(r.label+' '+r.n)+'" aria-label="'+esc(r.label+' '+r.n)+'" style="--hv-color:'+r.c+';width:'+(r.n/total*100)+'%"></button>').join('')+'</div><div class="hv-status-legend">'+rows.map(r=>'<button type="button" data-hv-status="'+esc(r.key)+'"><i style="--hv-color:'+r.c+'"></i>'+esc(r.label)+' '+r.n+'</button>').join('')+'</div><p>'+ctL('歷年／歷月表為歷史比較，並非本期合計。','Historical periods below are comparisons, not this period total.','តារាងខាងក្រោមគឺការប្រៀបធៀបប្រវត្តិ')+'</p>';
+ box.onclick=e=>{const b=e.target.closest('[data-hv-status]');if(!b)return;const sel=document.getElementById(prob?'dashProbResult':'dashContStatus');if(sel&&[...sel.options].some(o=>o.value===b.dataset.hvStatus)){sel.value=sel.value===b.dataset.hvStatus?'':b.dataset.hvStatus;prob?renderDashProb():renderDashCont();document.getElementById(prob?'dashProbTable':'dashContTable')?.scrollIntoView({block:'start',behavior:'smooth'})}};
+}
+
 function renderDashProb(){
   const remDays=SETTINGS.reminderDays||15; const today=todayISO();
   rebuildDashPeriods('prob',currentDashKey('prob'));
@@ -1368,6 +1379,7 @@ function renderDashProb(){
   if(strip)strip.innerHTML=[
     {l:t("probKpiTotal"),v:total,c:"#1e3a8a"},{l:t("probKpiPassed"),v:passed,c:"#059669"},{l:t("probKpiPending"),v:pending,c:"#d97706"},{l:t("probKpiFailed"),v:failed,c:"#dc2626"},{l:t("probKpiOverdue"),v:overdue,c:"#9f1239"},{l:t("probKpiPassRate"),v:rate+"%",c:rate>=70?"#059669":rate>=50?"#d97706":"#dc2626"},
   ].map(k=>`<div class="kpi"><div class="kpi-n" style="color:${k.c}">${k.v}</div><div class="kpi-l">${k.l}</div></div>`).join("");
+  hraPeriodVisual("prob",periodList);
   const search=(document.getElementById("dashProbSearch")?.value||"").toLowerCase();
   const resF=(document.getElementById("dashProbResult")?.value||"");
   let list=[...periodList];
@@ -1476,6 +1488,7 @@ function renderDashCont(){
     {l:settleCountLabel,v:settleRows.length,c:"#7c3aed"},{l:settleAmtLabel,v:'$'+settleAmt.toFixed(2),c:"#0f766e"},
     {l:ytdLabel,v:'$'+feeCum.y.amt.toFixed(2),c:"#9333ea"}
   ].map(k=>`<div class="kpi"><div class="kpi-n" style="color:${k.c}">${k.v}</div><div class="kpi-l">${k.l}</div></div>`).join("");
+  hraPeriodVisual("cont",periodList);
   const search=(document.getElementById("dashContSearch")?.value||"").toLowerCase();
   const statusF=(document.getElementById("dashContStatus")?.value||"");
   const typeF=(document.getElementById("dashContType")?.value||"");
@@ -3550,7 +3563,7 @@ function printContractApplications(){if(!window.HRAHRGovernance)return window.pr
 <script type="text/x-ac-after-storage" src="shared/contract-workflow.js?v=79"></script>
 <!-- VRT swipe-tabs：左右滑動（手指／滑鼠拖曳）切換分頁，只聽手勢、不改資料 -->
 <script src="https://saintdou-weng.github.io/ac-admin/shared/swipe-tabs.js" defer></script>
-<script src="shared/ui-fx.js?v=20261204.1" defer></script>
+<script src="shared/ui-fx.js?v=20261204.2" defer></script>
 <script src="shared/cont-kn.js?v=6" defer></script>
 <script src="shared/row-keynote.js?v=47" defer></script>
 </body>
