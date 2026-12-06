@@ -29,7 +29,7 @@
         (id?'<a href="'+URL0+encodeURIComponent(id)+'" target="_top" style="display:block;margin-top:10px;text-align:center;border:1px solid #c7d2fe;background:#eef2ff;color:#3730a3;border-radius:10px;padding:9px;font-weight:700;text-decoration:none">👤 '+T('開 VRT HR 員工頁（照片、出勤、請假、薪資、合約…）','Open full profile in VRT HR')+' ›</a>':'')+
         (!e?'<div style="color:#94a3b8;font-size:11px;margin-top:6px">'+T('這台裝置還沒有 VRT HR 的員工資料（開過一次 VRT HR 後這裡就會有照片）','No VRT HR data on this device yet — open VRT HR once to get photos here')+'</div>':'')+'</div>';});};
   /* 列表大字卡：有工號欄 → 最上面放員工小卡 */
-  var EMPCOL=/工號|員工編號|員工號|emp(loyee)?[ ._-]*(no|id|#|code)|staff[ ._-]*(#|no|id)|factory[ ._-]*id|អត្តលេខ/i;
+  var EMPCOL=/工號|員工編號|員工號|^ID$|emp(loyee)?[ ._-]*(no|id|#|code)|staff[ ._-]*(#|no|id)|factory[ ._-]*id|អត្តលេខ/i;
   function headsOf(t){var r=t&&t.tHead&&t.tHead.rows.length?t.tHead.rows[t.tHead.rows.length-1]:null,o=[];if(!r)return o;[].forEach.call(r.cells,function(c){for(var k=0;k<(c.colSpan||1);k++)o.push((c.innerText||c.textContent||'').trim());});return o;}
   function install(){if(window.__psjEmpTop)return;window.__psjEmpTop=1;var own=typeof window.acKeynoteTop==='function'?window.acKeynoteTop:null;
     window.acKeynoteTop=function(row,table){var o='';try{o=own?(own.call(window,row,table)||''):'';}catch(e){}
