@@ -744,8 +744,8 @@ tbody tr:hover{background:#f8fafc}
 function qs(s){return document.querySelector(s);}
 function el(id){return document.getElementById(id);}
 /* ★ 安全寫入：元素不存在時靜默略過，避免單一元素缺失導致整頁 JS 中止 */
-function setTxt(id,v){ var n=el(id); if(n)n.textContent=v; return !!n; }
-function setHtml(id,v){ var n=el(id); if(n)n.innerHTML=v; return !!n; }
+function setTxt(id,v){var n=el(id);if(n&&n.textContent!==String(v))n.textContent=v;return !!n;}
+function setHtml(id,v){var n=el(id);if(n&&n.__matMarkup!==v){n.innerHTML=v;n.__matMarkup=v;}return !!n;}
 function p2(n){return(n<10?'0':'')+n;}
 function _xlSnap(d){/* v72: SheetJS cellDates in Asia/Phnom_Penh gives 23:59:5x of the previous day → snap to next midnight */var s=d.getHours()*3600+d.getMinutes()*60+d.getSeconds();return s>=86280?new Date(d.getTime()+(86400-s)*1000):d}
 function lds(d){return d.getFullYear()+'-'+p2(d.getMonth()+1)+'-'+p2(d.getDate());}
@@ -1873,12 +1873,12 @@ function probationForMonth(m){
 
 /* ═══════════ CHART HELPER ═══════════ */
 function mkChart(id,cfg){
-  var c=el(id); if(!c)return;
-  try{
-    if(_charts[id]){_charts[id].destroy();delete _charts[id];}
-    cfg.options=cfg.options||{}; cfg.options.responsive=true; cfg.options.maintainAspectRatio=false;
-    _charts[id]=new Chart(c.getContext('2d'),cfg);
-  }catch(e){ console.warn('chart '+id,e); }
+  var cv=el(id);if(!cv)return;
+  try{cfg.options=cfg.options||{};cfg.options.responsive=true;cfg.options.maintainAspectRatio=false;
+    var sig=JSON.stringify(cfg),old=_charts[id];
+    if(old&&old.canvas===cv&&old.config.type===cfg.type){if(old.__matSig===sig)return;old.data=cfg.data;old.options=cfg.options;old.__matSig=sig;old.update('none');return;}
+    if(old)old.destroy();_charts[id]=new Chart(cv.getContext('2d'),cfg);_charts[id].__matSig=sig;
+  }catch(e){console.warn('chart '+id,e);}
 }
 function barOpts(){ return {plugins:{legend:{display:true,labels:{boxWidth:10,font:{size:10}}}},scales:{x:{ticks:{font:{size:10}},grid:{display:false}},y:{beginAtZero:true,ticks:{font:{size:10},precision:0}}}}; }
 function kpiCard(val,sub,lbl,cls){ return '<div class="kpi anim"><p class="v '+(cls||'text-slate-700')+'">'+esc(val)+'</p>'+(sub?'<p class="text-[11px] text-slate-400 -mt-1">'+esc(sub)+'</p>':'')+'<p class="l mt-1">'+esc(lbl)+'</p></div>'; }
@@ -3818,7 +3818,34 @@ function printHealthApplications(){
 
 <!-- VRT swipe-tabs：左右滑動（手指／滑鼠拖曳）切換分頁，只聽手勢、不改資料 -->
 <script src="https://saintdou-weng.github.io/ac-admin/shared/swipe-tabs.js" defer></script>
-<script src="shared/ui-fx.js?v=20261206.23" defer></script>
+<script src="shared/ui-fx.js?v=20261207.0432" defer></script>
 <script src="shared/row-keynote.js?v=47" defer></script>
+<script>
+(function(){
+  var prior=window.acKeynoteCard;
+  var E=function(v){return String(v==null?'':v).replace(/[&<>"']/g,function(ch){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]})};
+  function label(z,e,k){return L(z,e,k)}
+  function person(r,i){
+    var id=String(r.idNo||''),status=STATUS[r.status]||[],name=r.name||'—';
+    var fields=[[label('部門','Department','ផ្នែក'),r.dept],[label('組別','Section','ក្រុម'),r.group],[label('職位','Position','តួនាទី'),r.position],[label('狀態','Status','ស្ថានភាព'),status.length?L(status[0],status[1]):r.status],[label('登記日','Registered','ថ្ងៃចុះឈ្មោះ'),r.registerTime],[label('預產期','EDD','ថ្ងៃសម្រាល'),r.edd],[label('產假開始','Leave start','ថ្ងៃឈប់'),r.leaveStart],[label('回歸日','Return','ថ្ងៃត្រឡប់'),r.returnDate]];
+    return '<details class="mat-drill-person" data-keynote="off"><summary><span>'+E(i+1)+'. '+E(name)+' · '+E(id||'—')+'</span><small>'+E([r.dept,r.group].filter(Boolean).join(' · '))+'</small></summary><div class="mat-drill-facts">'+fields.filter(function(f){return f[1]}).map(function(f){return '<div><small>'+E(f[0])+'</small><b>'+E(f[1])+'</b></div>'}).join('')+'</div><div class="mat-drill-profile" data-emp-id="'+E(id)+'" data-emp-name="'+E(name)+'" data-emp-dept="'+E(r.dept||'')+'" data-emp-position="'+E(r.position||'')+'"></div>'+(id?'<a class="mat-drill-link" href="https://saintdou-weng.github.io/psjhr/#empno-'+encodeURIComponent(id)+'" target="_top">👤 '+E(label('完整員工資料','Full employee profile','ព័ត៌មានបុគ្គលិក'))+' ›</a>':'')+'</details>';
+  }
+  function list(rows){return rows.length?rows.map(person).join(''):'<p>'+E(label('沒有符合的紀錄','No matching records','គ្មានកំណត់ត្រា'))+'</p>'}
+  function group(rows,key){var groups=new Map();rows.forEach(function(r){var k=String(r[key]||'—');if(!groups.has(k))groups.set(k,[]);groups.get(k).push(r)});return Array.from(groups).map(function(p){var name=p[0];if(key==='status'&&STATUS[name])name=L(STATUS[name][0],STATUS[name][1]);return '<details class="mat-drill-group"><summary>'+E(name)+' · '+p[1].length+'<div class="mat-drill-track"><i style="width:'+(p[1].length/Math.max(1,rows.length)*100)+'%"></i></div></summary>'+list(p[1])+'</details>'}).join('')}
+  window.acKeynoteCard=function(card,idx,sib){
+    var k=card.querySelector('#k-total,#k-preg,#k-mat,#k-ret'),rows,title;
+    if(k){var all=EMP,period=empIn(NAV.ov),today=lds(new Date());rows=k.id==='k-total'?all:k.id==='k-preg'?period.filter(function(r){return r.status==='pregnant'}):k.id==='k-mat'?period.filter(function(r){return r.status==='maternity'}):all.filter(function(r){var u=dayDiff(today,r.returnDate);return u!=null&&u>=0&&u<=30});title=card.querySelector('.l')?.textContent||'';}
+    else if(card.closest('#preg-kpi')){var cards=Array.from(card.closest('#preg-kpi').querySelectorAll('.kpi')),i=cards.indexOf(card),today=lds(new Date());rows=pregFiltered();if(i===1)rows=rows.filter(function(r){return r.status==='pregnant'});else if(i===2)rows=rows.filter(function(r){return r.status==='maternity'});else if(i===3)rows=rows.filter(function(r){var u=dayDiff(today,r.edd);return u!=null&&u>=0&&u<=30});else if(i!==0)return prior?prior.apply(this,arguments):null;title=card.querySelector('.l')?.textContent||'';}
+    if(!rows)return prior?prior.apply(this,arguments):null;
+    var unique=new Set(rows.map(function(r){return String(r.idNo||'').trim()}).filter(Boolean));
+    return {icon:'👥',title:title,chips:[String(rows.length)+' '+label('筆名冊','registry records','កំណត់ត្រា'),String(unique.size)+' '+label('個有工號的人員','unique employee IDs','លេខបុគ្គលិក')],panes:[['num','👥 '+label('名單','Roster','បញ្ជី'),'<div class="mat-drill-list">'+list(rows)+'</div>'],['dept','🏢 '+label('部門','Department','ផ្នែក'),group(rows,'dept')],['status','📊 '+label('狀態','Status','ស្ថានភាព'),group(rows,'status')]]};
+  };
+  document.addEventListener('toggle',function(e){var x=e.target;if(!x.matches?.('.mat-drill-person')||!x.open)return;var host=x.querySelector('.mat-drill-profile');if(!host||host.dataset.loaded||!host.dataset.empId||!window.vrtEmpBlock)return;host.dataset.loaded='1';window.vrtEmpBlock(host.dataset.empId,host.dataset.empName,{dept:host.dataset.empDept,position:host.dataset.empPosition}).then(function(html){if(host.isConnected)host.innerHTML=html}).catch(function(){delete host.dataset.loaded})},true);
+})();
+</script>
+<style>
+.mat-drill-person,.mat-drill-group{border:1px solid #94a3b855;border-radius:10px;margin:8px 0;padding:9px;color:inherit;background:color-mix(in srgb,currentColor 3%,transparent);overflow-wrap:anywhere}.mat-drill-person summary,.mat-drill-group summary{cursor:pointer;padding:4px;line-height:1.5;font-weight:650}.mat-drill-person summary small{display:block;padding-left:16px;font-weight:400;opacity:.8}.mat-drill-facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;padding:10px 4px}.mat-drill-facts small,.mat-drill-facts b{display:block}.mat-drill-link{display:block;padding:9px;margin:6px 0;text-decoration:underline;color:inherit}.mat-drill-track{height:8px;background:#94a3b833;border-radius:4px;overflow:hidden;margin:5px 0}.mat-drill-track i{height:100%;display:block;background:#647bc2;border-radius:4px}.mat-drill-list{max-width:100%}
+</style>
+<script src="shared/psj-emp.js?v=20261207.1" defer></script>
 </body>
 </html>
