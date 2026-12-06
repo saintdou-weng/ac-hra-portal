@@ -269,8 +269,8 @@
 (function visual(){
 'use strict';
 const d=document,w=window,H=d.documentElement;if(w.HRAVisual||!location.pathname.includes('/ac-hra-portal/')||new URLSearchParams(location.search).get('hv')==='off')return;
-const K='ac_hra_visual_settings_v1',D={on:true,speed:.25,depth:3,mode:'loop',seconds:10},reduce=matchMedia('(prefers-reduced-motion: reduce)');
-function load(){try{const p=JSON.parse(localStorage.getItem(K)||'{}');return {on:p.on!==false,speed:[.15,.25,.35,.5,.75,1,1.5,2].includes(p.speed)?p.speed:.25,depth:[0,1,2,3].includes(p.depth)?p.depth:3,mode:['loop','ambient','static'].includes(p.mode)?p.mode:'loop',seconds:[5,10,15,20,30,45,60,120].includes(p.seconds)?p.seconds:10}}catch(_){return {...D}}}
+const K='ac_hra_visual_settings_v1',D={on:false,speed:.25,depth:0,mode:'loop',seconds:10},reduce=matchMedia('(prefers-reduced-motion: reduce)');
+function load(){try{const p=JSON.parse(localStorage.getItem(K)||'{}');return {on:p.on===true,speed:[.15,.25,.35,.5,.75,1,1.5,2].includes(p.speed)?p.speed:.25,depth:[0,1,2,3].includes(p.depth)?p.depth:0,mode:['loop','ambient','static'].includes(p.mode)?p.mode:'loop',seconds:[5,10,15,20,30,45,60,120].includes(p.seconds)?p.seconds:10}}catch(_){return {...D}}}
 let p=load(),timer=0,settle=0,q=0;const active=()=>p.on&&!reduce.matches&&!d.hidden;const lang=()=>{try{const buttons=[...d.querySelectorAll('.lb')],i=buttons.findIndex(x=>x.classList.contains('on'));if(d.querySelector('.mod-grid')&&i>=0&&i<3)return ['zh','en','km'][i];const l=localStorage.getItem('ac_hra_lang')||H.lang||'zh';return l.startsWith('en')?'en':l.startsWith('km')?'km':'zh'}catch(_){return 'zh'}};const T=(z,e,k)=>lang()==='en'?e:lang()==='km'?k:z;const B=(z,e,k)=>lang()==='km'?k+' / '+e:z+' / '+e;
 const css=`
 .hv-control{display:inline-flex!important;align-items:center;gap:4px;border:1.5px solid #8195a9!important;border-radius:8px!important;padding:6px 9px!important;font:600 12px system-ui!important;background:#e8edf3!important;color:#183049!important;white-space:nowrap;cursor:pointer}
