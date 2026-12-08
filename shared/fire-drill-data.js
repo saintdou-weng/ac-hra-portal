@@ -3,7 +3,9 @@
 'use strict';
 const str=v=>String(v??'').trim();
 const id=v=>str(v).normalize('NFKC').replace(/[០-៩]/g,n=>n.charCodeAt(0)-6112).replace(/^0+(?=\d)/,'');
-const nameKey=v=>str(v).normalize('NFKC').toLowerCase().replace(/^(?:mr|mrs|ms)\.?\s+/,'').replace(/[\s.·_-]+/g,'');
+const nameParts=v=>str(v).normalize('NFKC').toLowerCase().replace(/^(?:mr|mrs|ms)\.?\s+/,'')
+ .replace(/\s+for\s+(?:production|admin)[.!]?$/,'').replace(/[.·_-]+/g,' ').split(/\s+/).filter(Boolean);
+const nameKey=v=>nameParts(v).join('');
 function sex(v){
  const s=str(v).toLowerCase();
  if(/^(?:m|male|男|男性|ប្រុស)$/.test(s))return 'M';
@@ -70,7 +72,15 @@ function search(people,query){
  if(!value)return [];
  const no=id(value),found=people.get(no);
  if(found)return [found];
- return [...people.values()].filter(p=>p.id.startsWith(no)||key&&p.aliases.some(a=>nameKey(a).includes(key))).slice(0,10);
+ const parts=nameParts(value);
+ const scored=[...people.values()].map(p=>({p,score:Math.max(p.id.startsWith(no)?4:0,...p.aliases.map(a=>{
+  const candidate=nameKey(a);
+  if(candidate===key)return 8;
+  if(candidate.includes(key))return 5;
+  if(parts.length>1&&parts.every(word=>word.length>=2&&nameParts(a).some(token=>token.startsWith(word))))return 3;
+  return 0;
+ }))}));
+ return scored.filter(x=>x.score).sort((a,b)=>b.score-a.score).slice(0,12).map(x=>x.p);
 }
 function dayCounts(rows,people){
  const unique=new Map();

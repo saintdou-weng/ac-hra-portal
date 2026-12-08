@@ -161,6 +161,12 @@ function memberLabel(member){
 function positionLabel(member){
  return [member.position,member.dept].filter(Boolean).join(' · ');
 }
+const teamName=v=>/^(?:all\b|sewing operators\b|security$|cutting$|warehouse$|全體|全廠|保安$)/i.test(words(v));
+function memberStatus(m){
+ if(m.linked&&m.id)return L('PSJHR 已連結','Linked to PSJHR','បានភ្ជាប់ PSJHR');
+ if(!m.id&&teamName(m.name))return L('班組指派','Team assignment','ចាត់តាំងក្រុម');
+ return m.id?L('工號待確認','ID needs confirmation','លេខត្រូវផ្ទៀងផ្ទាត់'):L('缺工號，請配對','ID missing — match in PSJHR','ខ្វះលេខបុគ្គលិក');
+}
 const roleHint=p=>/(?:supervisor|chief|manager|leader|nurse|compliance|asst\.?|assistant|主任|主管|經理|護理)/i.test(p||'');
 function linkedFields(p){return {id:p.id,name:p.name,position:p.position,dept:p.dept,linked:true};}
 function matchPersonnel(members,people){
@@ -223,7 +229,7 @@ function sourceAssignments(value){
  return split(value||'').flatMap(text=>{
   const special=text.match(/^Security\s*\((Building [^:]+):\s*(.+),\s*(Building [^:]+):\s*(.+)\)$/i);
   if(special)return [[special[2],special[1]],[special[4],special[3]]];
-  const match=text.match(/^(.+?)\s*\(([^()]+)\)$/)||text.match(/^(.+?)\s+for\s+(Admin|Production)$/i);
+  const match=text.match(/^(.+?)\s*\(([^()]+)\)$/)||text.match(/^(.+?)\s+for\s+(Admin|Production)[.!]?$/i);
   return [[words(match?.[1]||text).replace(/^(?:Mr|Ms|Mrs)\.\s*/i,''),words(match?.[2])]];
  });
 }
@@ -336,11 +342,11 @@ function editPeople(seed){
   if(view==='members'){
    pane.innerHTML='<div class="fire-add-person fire-record">'+personFields()+button(L('＋ 新增人員','＋ Add person','បន្ថែមបុគ្គលិក'),'data-add-person',true)+'</div>'+
     '<div class="fire-person-list">'+members.map((m,i)=>'<article class="fire-record" data-member-index="'+i+'"><b>'+esc(memberLabel(m))+'</b>'+
-      (positionLabel(m)?'<small>'+esc(positionLabel(m))+'</small>':'')+
+      '<small>'+esc([positionLabel(m),memberStatus(m)].filter(Boolean).join(' · '))+'</small>'+
       (editingMember===m.key?personFields(m):'')+
       '<div class="fire-actions">'+(editingMember===m.key?
        button(L('套用','Apply','អនុវត្ត'),'data-apply-person',true)+button(L('取消','Cancel','បោះបង់'),'data-cancel-person'):
-       button(L('編輯人員','Edit person','កែបុគ្គលិក'),'data-edit-person')+
+       button(L('編輯人員','Edit person','កែបុគ្គលិក'),'data-edit-person')+(!m.id&&!teamName(m.name)?button(L('找工號','Find ID','ស្វែងរកលេខ'),'data-find-person-id'):'')+
        button(L('移除人員','Remove person','ដកបុគ្គលិក'),'data-remove-person'))+'</div></article>').join('')+'</div>';
    pane.querySelectorAll('.fire-add-person,[data-member-index]:has([data-member-id])').forEach(box=>bindPersonLookup(box,directory));
   }else{
@@ -392,7 +398,7 @@ function editPeople(seed){
  d.querySelector('[data-roster-sync]').onclick=async()=>{
   peopleRequest=null;const people=await directory();if(!d.open)return;
   const n=matchPersonnel(members,people);
-  status.textContent=L('PSJHR 已配對','Matched to PSJHR','បានផ្គូផ្គង PSJHR')+': '+n+' / '+members.length;
+  status.textContent=L('PSJHR 已配對','Matched to PSJHR','បានផ្គូផ្គង PSJHR')+' '+n+' · '+L('個人未連結','People still unlinked','មិនទាន់ភ្ជាប់')+' '+members.filter(m=>!m.linked&&!teamName(m.name)).length;
   paint();
  };
  d.querySelector('[data-roster-import]').onclick=()=>d.querySelector('[data-roster-file]').click();
@@ -416,7 +422,12 @@ function editPeople(seed){
   const person=b.closest('[data-member-index]'),m=person?members[+person.dataset.memberIndex]:null;
   if(b.hasAttribute('data-add-person'))saveMember(b.closest('.fire-add-person'));
   if(b.hasAttribute('data-apply-person'))saveMember(person,m);
-  if(b.hasAttribute('data-edit-person')){editingMember=m.key;paint();pane.querySelector('[data-member-index="'+person.dataset.memberIndex+'"] [data-member-id]')?.focus();}
+  if(b.hasAttribute('data-edit-person')||b.hasAttribute('data-find-person-id')){
+   editingMember=m.key;paint();
+   const box=pane.querySelector('[data-member-index="'+person.dataset.memberIndex+'"]');
+   if(b.hasAttribute('data-find-person-id'))box.querySelector('[data-lookup]').click();
+   else box.querySelector('[data-member-id]')?.focus();
+  }
   if(b.hasAttribute('data-cancel-person')){editingMember='';paint();}
   if(b.hasAttribute('data-remove-person')){
    members=members.filter(p=>p!==m);
@@ -514,20 +525,35 @@ function editPlan(r={},file){
  }
  for(const task of tasks)task.people=assignmentText(task,members);
  const [start='',end='']=TIME(r.time);
- const d=widget(L('消防演習計劃／申請','Fire drill plan / request','ផែនការសមយុទ្ធអគ្គិភ័យ'),'<form><div class="fire-fields">'+
-  inputField(FIREFIELDS.find(f=>f[0]==='date'),r.date)+
+ const d=widget(L('消防演習計劃／申請','Fire drill plan / request','ផែនការសមយុទ្ធអគ្គិភ័យ'),'<form class="fire-plan-form" novalidate><div class="fire-actions fire-plan-tabs">'+
+  button(L('1　計劃資料','1  Plan details','1  ព័ត៌មានផែនការ'),'data-plan-step="details"',true)+
+  button(L('2　人員與分工','2  People and tasks','2  បុគ្គលិក និងការងារ'),'data-plan-step="duties"')+'</div>'+
+  '<div data-plan-pane="details"><div class="fire-fields">'+
+  inputField(FIREFIELDS.find(f=>f[0]==='title'),r.title)+inputField(FIREFIELDS.find(f=>f[0]==='date'),r.date)+
   '<label>'+esc(L('開始時間','Start time','ម៉ោងចាប់ផ្តើម'))+'<input name="start" type="time" value="'+esc(start)+'"></label>'+
   '<label>'+esc(L('結束時間','End time','ម៉ោងបញ្ចប់'))+'<input name="end" type="time" value="'+esc(end)+'"></label>'+
-  ['title','site','participants','applicant'].map(k=>inputField(FIREFIELDS.find(f=>f[0]===k),r[k])).join('')+'</div>'+
+  ['site','participants','applicant'].map(k=>inputField(FIREFIELDS.find(f=>f[0]===k),r[k])).join('')+'</div>'+
+  '<div class="fire-fields">'+inputField(FIREFIELDS.find(f=>f[0]==='exits'),r.exits)+'</div>'+
   (file?'<p class="fire-note">'+esc(file.name)+' · '+esc(L('可先核對內容後直接預覽送審。','Review the imported content and preview the request.','សូមពិនិត្យមុនផ្ញើសំណើ។'))+'</p>'+
    '<label class="fire-check"><input type="checkbox" name="setup"'+(!activePeople()&&tasks.some(t=>t.people)?' checked':'')+'> '+esc(L('一併存為以後的人員設定','Save these assignments for future drills','រក្សាការចាត់តាំងសម្រាប់ពេលក្រោយ'))+'</label>':'')+
-  (tasks.length?'<details><summary class="btn fire-edit-summary">'+esc(L('編輯本次人員與職位','Edit this plan’s people and job titles','កែបុគ្គលិក និងមុខតំណែង'))+'</summary>'+
+  '</div><div data-plan-pane="duties" hidden>'+
+  (tasks.length?'<div class="fire-actions">'+button(L('從 PSJHR 更新職位','Refresh titles from PSJHR','ធ្វើបច្ចុប្បន្នភាពមុខតំណែង'),'data-plan-top-refresh')+'</div>'+
+   '<details><summary class="btn fire-edit-summary">'+esc(L('編輯本次人員與職位','Edit this plan’s people and job titles','កែបុគ្គលិក និងមុខតំណែង'))+'</summary>'+
    '<div data-plan-members></div></details><div data-plan-task-list></div>':'<div class="fire-fields">'+FIREFIELDS.filter(f=>f[4]==='area'&&f[0]!=='exits').map(f=>inputField(f,r[f[0]])).join('')+'</div>')+
-  '<div class="fire-fields">'+inputField(FIREFIELDS.find(f=>f[0]==='exits'),r.exits)+'</div>'+
+  '</div>'+
   (r.sourceText?'<details><summary>'+esc(L('查閱 Word 原文','Read the original Word text','អានអត្ថបទ Word ដើម'))+'</summary><pre class="fire-preview">'+esc(r.sourceText)+'</pre></details>':'')+
-  '<div class="fire-actions"><button class="btn" type="submit" value="draft">'+esc(L('儲存草稿','Save draft','រក្សាសេចក្តីព្រាង'))+'</button>'+
-  '<button class="btn primary" type="submit" value="review">'+esc(L('儲存並預覽送審','Save and preview for review','រក្សាទុក និងមើលសំណើ'))+'</button></div><p data-status role="status"></p></form>');
+  '<div class="fire-plan-footer"><div class="fire-actions"><button class="btn" type="submit" value="draft">'+esc(L('儲存草稿','Save draft','រក្សាសេចក្តីព្រាង'))+'</button>'+
+  '<button class="btn primary" type="submit" value="review">'+esc(L('3　預覽並送審','3  Preview submission','3  មើលសំណើ'))+'</button></div><p data-status role="status"></p></div></form>');
  const form=d.querySelector('form'),status=d.querySelector('[data-status]'),list=d.querySelector('[data-plan-task-list]');
+ function showStep(key){
+  for(const pane of form.querySelectorAll('[data-plan-pane]'))pane.hidden=pane.dataset.planPane!==key;
+  for(const b of form.querySelectorAll('[data-plan-step]')){
+   const on=b.dataset.planStep===key;
+   b.classList.toggle('primary',on);b.setAttribute('aria-pressed',on);
+  }
+  d.scrollTop=0;
+ }
+ for(const b of form.querySelectorAll('[data-plan-step]'))b.onclick=()=>showStep(b.dataset.planStep);
  if(list){
   const peopleHost=d.querySelector('[data-plan-members]');
   let request,editing='';
@@ -582,6 +608,12 @@ function editPlan(r={},file){
    }
   };
   paintPlanTasks();paintPlanPeople();
+  d.querySelector('[data-plan-top-refresh]').onclick=async()=>{
+   request=null;const people=await directory();
+   if(!d.open)return;
+   const n=matchPersonnel(members,people);paintPlanTasks();paintPlanPeople();
+   status.textContent=L('PSJHR 已配對','Matched to PSJHR','បានផ្គូផ្គង PSJHR')+' · '+n;
+  };
   if(file||!r._k)directory().then(people=>{
    if(d.open&&matchPersonnel(members,people)){paintPlanTasks();if(!peopleHost.contains(D.activeElement))paintPlanPeople();}
   }).catch(()=>{});
@@ -592,19 +624,16 @@ function editPlan(r={},file){
   try{
    const data=new FormData(form),v=fieldsData({...r,...Object.fromEntries(data)}),next=snapshotTasks(tasks,members),startTime=words(data.get('start')),endTime=words(data.get('end'));
    v.time=[startTime,endTime].filter(Boolean).join('–')||(!TIME(r.time).length?r.time||'':'');
-   if(!v.title||!validDate(v.date))throw Error(L('請確認計劃名稱和日期。','Check the title and date.','សូមពិនិត្យចំណងជើង និងកាលបរិច្ឆេទ។'));
+   if(!v.title||!validDate(v.date)){showStep('details');throw Error(L('請確認計劃名稱和日期。','Check the title and date.','សូមពិនិត្យចំណងជើង និងកាលបរិច្ឆេទ។'));}
    if(endTime&&(!startTime||endTime<startTime))throw Error(L('結束時間須在開始時間之後。','End time must follow start time.','ម៉ោងបញ្ចប់ត្រូវនៅក្រោយម៉ោងចាប់ផ្តើម។'));
    const current=r._k&&A.live('drill_plan').find(x=>x._k===r._k);
    if(r._k&&(current?.updatedAt!==r.updatedAt||reviewing(current)||current.approval?.state==='approved'))throw Error(L('資料已更新，請重新開啟。','The record changed. Reopen it and retry.','កំណត់ត្រាបានផ្លាស់ប្តូរ។'));
    const existing=!r._k&&file&&A.live('drill_plan').find(p=>p.date===v.date&&p.title===v.title&&p.sourceName===file.name);
-   if(existing&&(existing.tasks?.length||reviewing(existing)||existing.approval?.state==='approved')){
-    if(event.submitter?.value==='review'&&!reviewing(existing)&&existing.approval?.state!=='approved')await previewRequest(existing);
-    else await planCard(existing._k);
-    return;
-   }
+   if(existing&&!canEdit(existing))throw Error(L('同名計劃已送審，請用新計劃名稱另存。','This plan is already in review. Use a new plan title.','ផែនការនេះកំពុងពិនិត្យ។ សូមប្រើចំណងជើងថ្មី។'));
    if(existing){v.time||=existing.time||'';v.applicant||=existing.applicant||'';v.site||=existing.site||'';}
    const key=r._k||existing?._k||'FP|'+crypto.randomUUID(),sourceName=file?.name||r.sourceName||'';
    if(file)await saveEvidence([{id:'source|'+key,type:'source',date:v.date,name:file.name,blob:file}]);
+   else if(r._k&&v.date!==r.date){const source=await planSource(r._k);if(source)await saveEvidence([{...source,date:v.date}]);}
    let peopleVersion=r.peopleVersion||'';
    if(file&&data.has('setup')){
     const setting=settingsFrom({...r,...v,sourceName,tasks:next,members}),currentPeople=activePeople();
@@ -635,22 +664,30 @@ function reviewState(r){
  return states[r.approval?.state]||L('草稿','Draft','សេចក្តីព្រាង');
 }
 const reviewing=r=>['submitted','reviewed'].includes(r.approval?.state);
+const canEdit=r=>!reviewing(r)&&r.approval?.state!=='approved';
 const planSource=async key=>(await readEvidence().catch(()=>[])).find(x=>x.id==='source|'+key);
 const planFields=r=>FIREFIELDS.filter(([k])=>r[k]&&(!r.tasks?.length||!SECTIONS.some(s=>s[0]===k)));
 async function planCard(key){
  const r=A.live('drill_plan').find(x=>x._k===key);if(!r)return;
  const pending=reviewing(r);
  const body=planFields(r).map(([k,zh,en,km])=>'<dt>'+esc(L(zh,en,km))+'</dt><dd>'+esc(r[k])+'</dd>').join('');
- const d=widget(r.title,'<p>'+esc(reviewState(r))+'</p><dl class="fire-detail">'+body+'</dl>'+taskDetails(r.tasks)+'<div class="fire-actions">'+
-  (!pending&&r.approval?.state!=='approved'?button(L('編輯','Edit','កែ'),'data-edit'): '')+
+ const d=widget(r.title,'<p>'+esc(reviewState(r))+'</p><div class="fire-actions">'+
+  (canEdit(r)?button(L('編輯計劃','Edit plan','កែផែនការ'),'data-edit')+
+   button(L('刪除草稿','Delete draft','លុបសេចក្តីព្រាង'),'data-remove-plan'): '')+
   (pending?button(L('讀取審閱／核可進度','Refresh review status','ធ្វើបច្ចុប្បន្នភាព'),'data-check'):
-   r.approval?.state!=='approved'?button(L('預覽 Telegram 送審','Preview Telegram request','មើលសំណើតាម Telegram'),'data-preview',true):'')+'</div><div data-source></div><p data-status role="status"></p>');
+   r.approval?.state!=='approved'?button(L('預覽 Telegram 送審','Preview Telegram request','មើលសំណើតាម Telegram'),'data-preview',true):'')+'</div>'+
+  '<dl class="fire-detail">'+body+'</dl>'+taskDetails(r.tasks)+'<div data-source></div><p data-status role="status"></p>');
  const f=await planSource(key);
  const source=d.querySelector('[data-source]');
  if(f&&d.isConnected){const a=D.createElement('a');a.href=localUrl(d,f.blob);a.download=f.name;a.textContent=f.name;source.append(a);}
  else if(r.sourceName)source.textContent=r.sourceName;
  if(!d.isConnected)return;
  const edit=d.querySelector('[data-edit]');if(edit)edit.onclick=()=>editPlan(r);
+ const remove=d.querySelector('[data-remove-plan]');if(remove)remove.onclick=()=>{
+  const current=A.live('drill_plan').find(p=>p._k===key);
+  if(!current||!canEdit(current))return;
+  if(g.confirm(L('刪除這份計劃草稿？','Delete this draft plan?','លុបសេចក្តីព្រាងនេះ?'))){A.del(key);d.close();A.render();}
+ };
  const preview=d.querySelector('[data-preview]');if(preview)preview.onclick=()=>previewRequest(r);
  const check=d.querySelector('[data-check]');if(check)check.onclick=async()=>{
   check.disabled=true;const st=d.querySelector('[data-status]');
@@ -687,8 +724,16 @@ function planMessage(r){
 }
 async function previewRequest(r){
  const d=widget(L('Phary 審閱 → Paul 核可','Phary reviews → Paul approves','Phary ពិនិត្យ → Paul អនុម័ត'),
-  '<pre class="fire-preview"></pre><p data-attachment></p>'+button(L('確認送 Telegram 群組','Send to Telegram group','ផ្ញើទៅក្រុម Telegram'),'data-submit',true)+' <span data-status role="status"></span>');
+  '<div class="fire-actions">'+button(L('返回修改','Back to edit','ត្រឡប់ទៅកែ'),'data-review-edit')+
+   button(L('確認送 Telegram 群組','Send to Telegram group','ផ្ញើទៅក្រុម Telegram'),'data-submit',true)+'</div>'+
+   '<p data-ready role="status"></p><span data-status role="status"></span><pre class="fire-preview"></pre><p data-attachment></p>');
  const lines=planMessage(r);
+ const missing=!r.sourceText&&!r.time?L('演習時間','Time','ម៉ោង'):'';
+ const gaps=r.sourceText?[]:[missing,!r.site&&L('地點','Location','ទីតាំង'),!r.applicant&&L('申請人','Applicant','អ្នកស្នើ'),
+  !r.participants&&L('參加對象','Participants','អ្នកចូលរួម'),!(r.tasks?.some(t=>t.people)||r.activity)&&L('工作分工','Assignments','ការចាត់តាំង')].filter(Boolean);
+ d.querySelector('[data-review-edit]').onclick=()=>editPlan(r);
+ d.querySelector('[data-ready]').textContent=gaps.length?L('送審前請補齊','Required for review','ត្រូវបំពេញ')+' · '+gaps.join('、'):
+  L('確認內容後即可送審。','Send once the details are confirmed.','សូមផ្ទៀងផ្ទាត់មុនផ្ញើ។');
  d.querySelector('pre').textContent=lines;
  const b=d.querySelector('[data-submit]'),st=d.querySelector('[data-status]');b.disabled=true;
  const f=await planSource(r._k);
@@ -696,16 +741,17 @@ async function previewRequest(r){
  const attach=d.querySelector('[data-attachment]');
  if(f){const a=D.createElement('a');a.href=localUrl(d,f.blob);a.download=f.name;a.textContent=f.name;attach.append(a);}
  else if(r.sourceName)attach.textContent=L('本裝置保存的計劃原文會隨送審內容送出。','The imported plan text is included with the request.','អត្ថបទផែនការនឹងផ្ញើជាមួយសំណើ។');
- b.disabled=false;
+ b.disabled=Boolean(gaps.length);
  b.onclick=async()=>{
   b.disabled=true;
   try{
    if(!r.sourceText&&(!r.time||!r.site||!r.applicant||!r.participants||!(r.tasks?.some(t=>t.people)||r.activity)))throw Error(L('送審前請補演習時間、地點、申請人、參加對象及工作分工。','Complete time, location, applicant, participants and assignments before submitting.','សូមបំពេញម៉ោង ទីតាំង អ្នកស្នើ អ្នកចូលរួម និងការចាត់តាំង។'));
    const current=A.live('drill_plan').find(x=>x._k===r._k);
    if(current?.updatedAt!==r.updatedAt||reviewing(current)||current.approval?.state==='approved')throw Error(L('資料已更新，請重新開啟。','The record changed. Reopen it and retry.','កំណត់ត្រាបានផ្លាស់ប្តូរ។'));
-   const attachment=f&&f.blob.size<=5*1024*1024
-    ?{name:f.name,blob:f.blob.type?f.blob:new Blob([f.blob],{type:/\.docx$/i.test(f.name)?'application/vnd.openxmlformats-officedocument.wordprocessingml.document':'application/msword'})}
-    :{name:'Fire-Drill-'+r.date+'.txt',blob:new Blob([lines,r.sourceText?'\n\nOriginal Word text\n'+r.sourceText:''],{type:'text/plain;charset=utf-8'})};
+   const currentPlan={name:'Fire-Drill-'+r.date+'.txt',blob:new Blob([lines],{type:'text/plain;charset=utf-8'})};
+   const files=[currentPlan];
+   if(f?.blob?.size&&f.blob.size<=5*1024*1024)files.push({name:f.name,blob:f.blob.type?f.blob:
+    new Blob([f.blob],{type:/\.docx$/i.test(f.name)?'application/vnd.openxmlformats-officedocument.wordprocessingml.document':'application/msword'})});
    const revision=(await hash(new TextEncoder().encode(JSON.stringify([r._k,lines,r.approval?.batch||''])))).slice(0,24);
    const key='FP-'+revision,period=ym(r.date),actor=r.applicant||L('消防演習計劃','Fire drill plan','ផែនការសមយុទ្ធ');
    const intro=[r.title,'Phary — Review / 審閱 → Paul — Approval / 核可',r.date+' · '+(r.time||'Time to be confirmed / 時間待確認'),r.site,r.participants].filter(Boolean).join('\n');
@@ -713,7 +759,7 @@ async function previewRequest(r){
     schemaVersion:2,reportKind:'fire_drill_plan',route:'review',title:r.title,lang:'both',period,batch:key,count:1,idempotencyKey:key,
     requestedBy:actor,applicant:actor,checker:actor,inspector:actor,requestedAt:localStamp(Date.now()),
     approverId:localStorage.getItem('ac_hra_approver_id')||'',
-    text:esc(lines.length<=3100?lines:intro),attachments:[{fileName:attachment.name,name:attachment.name,mimeType:attachment.blob.type,src:await dataUrl(attachment.blob),label:r.title,recordKey:key}],
+    text:esc(lines.length<=3100?lines:intro),attachments:await Promise.all(files.map(async a=>({fileName:a.name,name:a.name,mimeType:a.blob.type,src:await dataUrl(a.blob),label:r.title,recordKey:key}))),
     items:[{key,id:key,name:r.title,date:r.date,period,kind:'fire_drill_plan',info:intro}]});
    const out=raw.data||raw;
    if(!out.batchId||!out.messageId||out.sentToGroup===false)throw Error(L('尚未收到群組送達確認。可稍後重試。','Group delivery was not confirmed. Retry later.','មិនទាន់បញ្ជាក់ការផ្ញើទៅក្រុម។'));
@@ -877,6 +923,10 @@ async function openImport(date){
     editPlan(await readWord(file),file);return;
    }
    const z=archive(await file.arrayBuffer()),m=JSON.parse(new TextDecoder().decode(entry(z,'manifest.json')));
+   if(m.format===EVIDENCE_BACKUP){
+    const n=await restoreEvidence(z,m);
+    d.close();A.render();A.toast(L('本機附件已還原','Local attachments restored','បានស្តារឯកសារក្នុងឧបករណ៍')+' · '+n);return;
+   }
    if(m.format!=='vrt-fire-drill-v1'||!validDate(m.completedDate)||!Array.isArray(m.photos)||!Array.isArray(m.rosters))throw Error('Invalid VRT fire drill import bundle');
    const draftFile=m.planFile?new File([entry(z,m.planFile)],'VRT Fire Drill and Evacuation Plan.doc',{type:'application/msword'}):null;
    const draft=draftFile?draftWord(docText(await draftFile.arrayBuffer(),draftFile.name)):{};
@@ -1114,7 +1164,7 @@ function attendanceCard(date=A.today()){
   try{
    const [details,evidence]=await Promise.all([g.HRAFireData.attendance(date),readEvidence()]);
    if(!d.open||index!==sequence)return;
-   const local=evidence.find(e=>e.type==='attendance'&&e.date===date)||{};
+   const local=attendanceReference(date,evidence);
    const counted=details.counted||local.counted,report=details.report||local.report,signed=signatureCounts(evidence.filter(e=>e.type==='roster'&&e.date===date));
    const drill=A.live('drill').find(r=>r.date===date&&!r.planned&&r.site!=='house');
    const drillTotal=drill?.total??(drill&&[drill.prod,drill.cut,drill.wh,drill.office,drill.admin].some(x=>x!=null)?['prod','cut','wh','office','admin'].reduce((t,k)=>t+(Number(drill[k])||0),0):null);
@@ -1153,34 +1203,250 @@ function attendanceCard(date=A.today()){
  };
  paint();
 }
-function render(host,api){
- if(!host)return; A=api;
- const drills=A.live('drill').filter(r=>!r.planned&&inPeriod(r.date)).sort(byDate);
- const plans=A.live('drill_plan').filter(r=>inPeriod(r.date)).sort(byDate);
- const options=Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'));
- host.innerHTML='<div class="panel"><div class="panel-head"><h2>'+esc(L('計劃／申請與演習佐證','Plans, requests & drill evidence','ផែនការ សំណើ និងភស្តុតាង'))+'</h2>'+
-  '<div class="fire-actions">'+button(L('新增計劃','New plan','បង្កើតផែនការ'),'data-plan-new',true)+button(L('消防演習人員','Fire drill personnel','បុគ្គលិកសមយុទ្ធ'),'data-people')+button(L('驗廠日出勤','Audit-day attendance','វត្តមានថ្ងៃសវនកម្ម'),'data-attendance')+button(L('智慧匯入','Smart import','នាំចូលឆ្លាតវៃ'),'data-import')+
-  '<label class="fire-inline">'+esc(L('月份','Month','ខែ'))+' <select data-month><option value="">'+esc(L('全部月份','All months','គ្រប់ខែ'))+'</option>'+
-  options.map(m=>'<option value="'+m+'" '+(m===month.slice(-2)?'selected':'')+'>'+m+'</option>').join('')+'</select></label></div></div>'+
-  '<div class="panel-body"><div class="fire-card-grid">'+plans.map(p=>button(p.date+' · '+p.title+' · '+reviewState(p),'data-plan="'+esc(p._k)+'"')).join('')+'</div><div data-evidence-list></div></div></div>';
- host.querySelector('[data-plan-new]').onclick=newOnlinePlan;
- host.querySelector('[data-people]').onclick=()=>editPeople();
- host.querySelector('[data-import]').onclick=openImport;
- host.querySelector('[data-attendance]').onclick=()=>attendanceCard();
- host.querySelector('[data-month]').onchange=event=>{month=event.target.value;A.render();};
- host.querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>planCard(b.dataset.plan));
- const output=host.querySelector('[data-evidence-list]');
- readEvidence().then(items=>{
-  if(!output.isConnected)return;
-  const days=new Set([...drills.map(r=>r.date),...items.filter(e=>e.type!=='source'&&inPeriod(e.date)).map(e=>e.date)]);
-  const dated=[...days].sort().reverse();
-  output.innerHTML=dated.length?'<div class="fire-card-grid">'+dated.map(date=>{
-   const data=items.filter(e=>e.date===date);
-   return '<article class="fire-record"><b>'+esc(date)+'</b><div class="fire-actions">'+['photo','roster',...(data.some(x=>x.type==='reference')?['reference']:[])].map(type=>button(labelKind(type)+' · '+data.filter(a=>a.type===type).length,'data-evidence="'+type+'" data-day="'+esc(date)+'"')).join('')+
-   button(L('當日人數與男女','Daily totals and sex','ចំនួន និងភេទប្រចាំថ្ងៃ'),'data-evidence="attendance" data-day="'+esc(date)+'"')+'</div></article>';
+const DECEMBER_ATTENDANCE={
+ counted:{present:432,m:64,f:368,unknown:0,source:'https://docs.google.com/spreadsheets/d/19DWPY79bOaaD4tBfJD0Qy9dOpx36plK0g8Cn0psVmbk/edit#gid=855041262'},
+ report:{present:433,m:67,f:395,scope:'柬埔寨廠總人數（不含合約跟外籍）',source:'https://drive.google.com/file/d/1MTer67Vf7F-AnNPT7_DbZm3iDymlB5kj/view'}
+};
+const DATED_ATTACHMENTS=new Set(['photo','roster','reference']);
+function attendanceReference(date,items){
+ const local=items.find(e=>e.date===date&&e.type==='attendance');
+ const known=date==='2025-12-20'?DECEMBER_ATTENDANCE:{};
+ return {counted:local?.counted||known.counted,report:local?.report||known.report};
+}
+async function moveEvidence(entries,from,to){
+ const db=await openDb();
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction('evidence','readwrite'),bucket=tx.objectStore('evidence');
+  tx.oncomplete=resolve;tx.onabort=()=>reject(tx.error||Error('Could not update attachments'));
+  for(const id of entries){
+   const request=bucket.get(id);
+   request.onsuccess=()=>{
+    const item=request.result;
+    if(!item||item.date!==from||!DATED_ATTACHMENTS.has(item.type))return;
+    if(!to){bucket.delete(item.id);return;}
+    const nextId=to+item.id.slice(from.length);
+    const next=bucket.get(nextId);
+    next.onsuccess=()=>{
+     const prior=next.result;
+     if(!prior)bucket.put({...item,id:nextId,date:to,movedFrom:item.movedFrom||from});
+     else if(item.type==='roster'){
+      const rows=new Map((prior.rows||[]).map(r=>[r.i,r]));
+      for(const r of item.rows||[])if(!rows.has(r.i)||!rows.get(r.i).verified&&r.verified)rows.set(r.i,r);
+      bucket.put({...prior,rows:[...rows.values()]});
+     }
+     bucket.delete(id);
+    };
+   };
+  }
+ });
+}
+async function manageEvidence(date){
+ const items=(await readEvidence()).filter(a=>a.date===date&&DATED_ATTACHMENTS.has(a.type));
+ const hint=date==='2025-12-12'?'2025-12-20':'';
+ const d=widget(L('修正匯入日期／附件','Correct attachment date','កែ​កាលបរិច្ឆេទ​ឯកសារ'),
+  '<p class="fire-note">'+esc(L('目前日期','Current date','កាលបរិច្ឆេទបច្ចុប្បន្ន'))+' <b>'+esc(date)+'</b></p>'+
+  (items.length?'<div class="fire-attachment-list">'+items.map((a,i)=>'<label><input type="checkbox" data-attachment-index="'+i+'" checked> <span><b>'+esc(a.label||a.name)+'</b>'+
+   '<small>'+esc([labelKind(a.type),a.name].filter(Boolean).join(' · '))+'</small></span></label>').join('')+'</div>':'<p>'+esc(L('這個日期沒有可移動的附件。','No attachments available to move.','មិនមានឯកសារសម្រាប់ផ្លាស់ទី។'))+'</p>')+
+  '<label class="fire-inline">'+esc(L('正確日期','Correct date','កាលបរិច្ឆេទត្រឹមត្រូវ'))+' <input type="date" data-move-date value="'+hint+'"></label>'+
+  '<p class="fire-note">'+esc(L('修正後，附件會移到新日期。照片浮水印、原表日期和簽到核對結果照原件保留。','Selected photos, sign-ins and decks move together. Original files and sign-in verification are retained.','ឯកសារដើម និងទិន្នន័យផ្ទៀងផ្ទាត់នឹងរក្សាទុក។'))+'</p>'+
+  '<div class="fire-actions">'+button(L('確認移動選取附件','Move selected attachments','ផ្លាស់ទីឯកសារ'),'data-move-evidence',true)+
+  button(L('刪除選取附件','Delete selected attachments','លុបឯកសារ'),'data-delete-evidence')+'</div><p data-status role="status"></p>');
+ const day=d.querySelector('[data-move-date]'),status=d.querySelector('[data-status]');
+ const act=async removing=>{
+  const selection=[...d.querySelectorAll('[data-attachment-index]:checked')].map(n=>items[+n.dataset.attachmentIndex].id);
+  if(!selection.length){status.textContent=L('請勾選附件。','Select attachments.','សូមជ្រើសឯកសារ។');return;}
+  if(!removing&&(!validDate(day.value)||day.value===date)){
+   status.textContent=L('請選另一個正確日期。','Select a different date.','សូមជ្រើសកាលបរិច្ឆេទផ្សេង។');return;
+  }
+  if(removing&&!g.confirm(L('確定刪除選取的本機附件？','Delete the selected local attachments?','លុបឯកសារដែលបានជ្រើស?')))return;
+  const to=removing?'':day.value;
+  const buttons=d.querySelectorAll('[data-move-evidence],[data-delete-evidence]');
+  buttons.forEach(b=>b.disabled=true);
+  try{
+   await moveEvidence(selection,date,to);
+   d.close();if(to){month=ym(to);A.showMonth(month);}else A.render();
+   A.toast(to?L('附件已移到','Attachments moved to','បានផ្លាស់ទីទៅ')+' '+to:L('已刪除附件','Attachments deleted','បានលុបឯកសារ'));
+  }catch(e){status.textContent=msg(e);buttons.forEach(b=>b.disabled=false);}
+ };
+ d.querySelector('[data-move-evidence]').onclick=()=>act(false);
+ d.querySelector('[data-delete-evidence]').onclick=()=>act(true);
+}
+const presentCaption=()=>L('PSJHR 當日打卡','PSJHR clock records','វត្តមាន PSJHR');
+const reportCaption=()=>L('演習報告','Drill report','របាយការណ៍សមយុទ្ធ');
+function personNumber(value){return value==null||value===''?'—':Number(value).toLocaleString();}
+function dashboardRows(items){
+ return A.live('drill').filter(r=>inPeriod(r.date)).sort(byDate).map(record=>{
+  const site=record.site==='house'?L('員工宿舍','Staff house','ផ្ទះបុគ្គលិក'):L('工廠','Factory','រោងចក្រ');
+  const clock=record.site==='factory'?attendanceReference(record.date,items).counted:null;
+  const reported=A.drillTotal(record);
+  const main=clock?{m:clock.m,f:clock.f,total:clock.present,source:presentCaption()}:
+   {m:record.m,f:record.f,total:reported,source:reported!=null?reportCaption():''};
+  return {record,site,clock,reported,main};
+ });
+}
+const EVIDENCE_BACKUP='vrt-fire-local-backup-v1';
+async function downloadEvidence(){
+ try{
+  const saved=(await readEvidence()).filter(e=>inPeriod(e.date));
+  if(!saved.length){A.toast(L('此期間沒有本機附件。','No local attachments in this period.','គ្មានឯកសារក្នុងរយៈពេលនេះ។'));return;}
+  const zip=XLSX.CFB.utils.cfb_new(),manifest={format:EVIDENCE_BACKUP,items:[]};
+  const bytes=saved.reduce((n,f)=>n+(f.blob?.size||0),0);
+  if(bytes>63*1024*1024)throw Error(L('附件超過 63 MB，請縮小年月範圍。','Select a shorter period for more than 63 MB of attachments.','សូមជ្រើសរយៈពេលខ្លីជាងនេះ។'));
+  for(const [i,item] of saved.entries()){
+   const {blob,...meta}=item;
+   if(blob){
+    meta.path='evidence/'+i;
+    meta.mime=blob.type;
+    XLSX.CFB.utils.cfb_add(zip,meta.path,new Uint8Array(await blob.arrayBuffer()));
+   }
+   manifest.items.push(meta);
+  }
+  XLSX.CFB.utils.cfb_add(zip,'manifest.json',new TextEncoder().encode(JSON.stringify(manifest)));
+  const blob=new Blob([XLSX.CFB.write(zip,{fileType:'zip',type:'array',compression:true})],{type:'application/zip'});
+  const url=URL.createObjectURL(blob),link=D.createElement('a');
+  link.href=url;link.download='VRT-Fire-Local-'+[A.year(),month.slice(-2)].filter(Boolean).join('-')+'.zip';link.click();setTimeout(()=>URL.revokeObjectURL(url),2000);
+ }catch(e){A.toast(msg(e));}
+}
+async function restoreEvidence(zip,manifest){
+ if(!Array.isArray(manifest.items)||manifest.items.length>3000)throw Error('Invalid attachment backup');
+ const old=new Set((await readEvidence()).map(e=>e.id)),result=[];
+ for(const item of manifest.items){
+  const {path,mime,...meta}=item;
+  if(!validDate(meta.date)||typeof meta.id!=='string')throw Error('Invalid attachment date or identifier');
+  if(old.has(meta.id))continue;
+  if(meta.type==='attendance'){
+   if(meta.id!=='attendance|'+meta.date)throw Error('Invalid attendance identifier');
+  }else if(DATED_ATTACHMENTS.has(meta.type)||meta.type==='source'){
+   if(!/^evidence\/\d+$/.test(path))throw Error('Invalid attachment path');
+   if(meta.type==='source'?!/^source\|FP\|[a-z\d-]+$/i.test(meta.id):!meta.id.startsWith(meta.date+'|'+meta.type+'|'))throw Error('Invalid attachment identifier');
+   meta.blob=new Blob([entry(zip,path)],{type:mime||'application/octet-stream'});
+  }else throw Error('Invalid attachment type');
+  old.add(meta.id);
+  result.push(meta);
+ }
+ await saveEvidence(result);
+ return result.length;
+}
+function downloads(rows,plans){
+ const sheetRows=rows.map(({record:r,site,main,reported})=>({
+  Date:r.date,Site:site,Male:main.m,Female:main.f,Total:main.total,Source:main.source,DrillReportTotal:reported,
+  Production:r.prod,Cutting:r.cut,Warehouse:r.wh,Office:r.office,Admin:r.admin,Notes:r.note,SourceDocument:r.src
+ }));
+ const planRows=plans.flatMap(p=>(p.tasks||[]).length?p.tasks.map(t=>({Date:p.date,Plan:p.title,Status:reviewState(p),Task:taskLabel(t),
+  Location:t.location,People:t.people,Time:t.time||p.time,Notes:t.note})):
+  [{Date:p.date,Plan:p.title,Status:reviewState(p),Location:p.site,Time:p.time}]);
+ const book=XLSX.utils.book_new();
+ XLSX.utils.book_append_sheet(book,XLSX.utils.json_to_sheet(sheetRows),'Drill records');
+ XLSX.utils.book_append_sheet(book,XLSX.utils.json_to_sheet(planRows),'Plans');
+ XLSX.writeFile(book,'VRT-Fire-Drill-'+[A.year(),month.slice(-2)].filter(Boolean).join('-')+'.xlsx');
+}
+function renderDashboard(panel,plans,items){
+ const rows=dashboardRows(items),done=rows.filter(r=>!r.record.planned),pending=plans.filter(reviewing);
+ const card=(label,value,detail)=>'<article class="fire-metric"><span>'+esc(label)+'</span><b>'+esc(value)+'</b><small>'+esc(detail)+'</small></article>';
+ const average=done.map(r=>r.reported).filter(v=>v!=null);
+ panel.querySelector('[data-fire-cards]').innerHTML='<div class="fire-metrics">'+
+  card(L('演習完成','Completed drills','សមយុទ្ធបានបញ្ចប់'),done.length,L('所選期間','Selected period','រយៈពេលដែលបានជ្រើស'))+
+  card(L('計劃送審','Plans in review','ផែនការកំពុងពិនិត្យ'),pending.length,L('Phary 審閱 → Paul 核可','Phary → Paul','Phary → Paul'))+
+  card(L('報告平均人數','Reported average','ចំនួនមធ្យមក្នុងរបាយការណ៍'),average.length?Math.round(average.reduce((a,b)=>a+b,0)/average.length):'—',reportCaption())+
+  card(L('最近演習','Latest drill','សមយុទ្ធចុងក្រោយ'),done[0]?.record.date||'—',done[0]?.site||'—')+'</div>';
+ const charts=done.filter(r=>r.reported!=null||r.clock),max=Math.max(1,...charts.flatMap(r=>[r.reported||0,r.clock?.present||0]));
+ const bar=(value,which)=>value==null?'':'<div class="fire-bar-line"><span class="'+which+'"><i style="width:'+Math.round(value/max*100)+'%"></i></span><b>'+esc(personNumber(value))+'</b></div>';
+ panel.querySelector('[data-fire-chart]').innerHTML=charts.length?
+  '<div class="fire-legend"><span><i></i>'+esc(reportCaption())+'</span><span><i></i>'+esc(presentCaption())+'</span></div>'+
+  '<div class="fire-chart">'+charts.map(({record:r,reported,clock})=>'<button type="button" class="fire-chart-row" data-day-summary="'+
+  esc(r.date)+'"><span>'+esc(r.date)+'</span><span>'+bar(reported,'fire-bar-drill')+bar(clock?.present,'fire-bar-clock')+'</span></button>').join('')+'</div>':
+  '<p class="fire-note">'+esc(L('此期間沒有可畫圖的人數資料。','No headcounts for this period.','មិនមានចំនួនក្នុងរយៈពេលនេះ។'))+'</p>';
+ const target=panel.querySelector('[data-fire-records]');
+ target.innerHTML=rows.length?'<div class="fire-scroll"><table class="fire-main-table" data-keynote="off"><thead><tr>'+[
+  L('日期／地點','Date / site','កាលបរិច្ឆេទ / ទីតាំង'),L('男','M','ប្រុស'),L('女','F','ស្រី'),L('合計','Total','សរុប')].map(t=>'<th>'+esc(t)+'</th>').join('')+
+  '</tr></thead><tbody>'+rows.map(({record:r,site,main})=>'<tr><th scope="row">'+
+  button(r.date,'data-open-drill="'+esc(r._k)+'"')+'<small>'+esc(site+(main.source?' · '+main.source:''))+'</small>'+
+  (r.planned?'<small>'+esc(L('已排定','Planned','គ្រោងទុក'))+'</small>':'')+'</th>'+
+  [main.m,main.f,main.total].map(v=>'<td>'+esc(personNumber(v))+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>':
+  '<p class="fire-note">'+esc(L('此期間沒有演習紀錄。','No drill records for this period.','មិនមានកំណត់ត្រាសមយុទ្ធ។'))+'</p>';
+ panel.querySelector('[data-fire-plans]').innerHTML=plans.length?
+  '<div class="fire-plan-list">'+plans.map(p=>'<article class="fire-record"><b>'+esc(p.title)+'</b><small>'+esc(p.date+' · '+reviewState(p))+'</small><div class="fire-actions">'+
+   button(L('開啟計劃','Open plan','បើកផែនការ'),'data-plan="'+esc(p._k)+'"')+
+   (canEdit(p)?button(L('編輯','Edit','កែ'),'data-plan-edit="'+esc(p._k)+'"')+
+    button(L('預覽送審','Preview submission','មើលសំណើ'),'data-plan-review="'+esc(p._k)+'"',true):'')+
+   '</div></article>').join('')+'</div>':
+  '<p class="fire-note">'+esc(L('此期間沒有計劃。','No plans for this period.','មិនមានផែនការ។'))+'</p>';
+ const evidence=items.filter(e=>DATED_ATTACHMENTS.has(e.type)&&inPeriod(e.date));
+ const eventDays=new Set([...evidence.map(e=>e.date),...rows.map(r=>r.record.date)]);
+ panel.querySelector('[data-evidence-list]').innerHTML=eventDays.size?
+  '<div class="fire-card-grid">'+[...eventDays].sort().reverse().map(date=>{
+   const day=evidence.filter(e=>e.date===date);
+   return '<article class="fire-record"><b>'+esc(date)+'</b><div class="fire-actions">'+['photo','roster',...(day.some(x=>x.type==='reference')?['reference']:[])].map(type=>
+    button(labelKind(type)+(day.some(a=>a.type===type)?' · '+day.filter(a=>a.type===type).length:''),'data-evidence="'+type+'" data-day="'+esc(date)+'"')).join('')+
+    button(L('當日出勤','Daily attendance','វត្តមានប្រចាំថ្ងៃ'),'data-day-summary="'+esc(date)+'"')+
+    (day.length?button(L('修正匯入日期','Correct import date','កែកាលបរិច្ឆេទ'),'data-manage-day="'+esc(date)+'"'):'')+
+    '</div></article>';
   }).join('')+'</div>':'';
-  output.querySelectorAll('[data-evidence]').forEach(b=>b.onclick=()=>b.dataset.evidence==='attendance'?attendanceCard(b.dataset.day):evidenceCard(b.dataset.day,b.dataset.evidence));
- }).catch(e=>{output.textContent=msg(e);});
+ const wrong=evidence.filter(e=>e.date==='2025-12-12');
+ panel.querySelector('[data-fire-fix]').innerHTML=wrong.length?
+  '<span>'+esc(L('2025/12/12 有誤匯附件','Attachments imported to 2025/12/12','ឯកសារបញ្ចូលថ្ងៃទី 2025/12/12'))+' · '+wrong.length+'</span> '+
+  button(L('移到 2025/12/20','Move to 2025/12/20','ផ្លាស់ទីទៅ 2025/12/20'),'data-manage-day="2025-12-12"',true):'';
+ const download=panel.querySelector('[data-fire-download]');
+ download.onclick=()=>downloads(rows,plans);
+}
+function openDrillRecord(key){
+ const r=A.live('drill').find(r=>r._k===key);if(!r)return;
+ const visible=[
+  ['prod',L('生產','Production','ផលិតកម្ម')],['cut',L('裁剪','Cutting','កាត់')],['wh',L('倉庫','Warehouse','ឃ្លាំង')],
+  ['office',L('辦公室','Office','ការិយាល័យ')],['admin',L('管理部','Admin','រដ្ឋបាល')],['total',L('報告人數','Reported total','ចំនួនក្នុងរបាយការណ៍')],
+  ['time',L('時間','Time','ម៉ោង')],['evac',L('疏散','Evacuation','ការជម្លៀស')],['note',L('備註','Notes','សម្គាល់')],['src',L('來源','Source','ប្រភព')]
+ ];
+ const d=widget(r.date+' · '+L('消防演習紀錄','Drill record','កំណត់ត្រាសមយុទ្ធ'),'<div class="fire-actions">'+
+  button(L('編輯／刪除紀錄','Edit or delete record','កែ ឬលុបកំណត់ត្រា'),'data-edit-record',true)+
+  button(L('查當日人數','Check daily headcount','មើលចំនួនប្រចាំថ្ងៃ'),'data-record-attendance')+
+  button(L('照片與簽到','Photos and sign-ins','រូបថត និងវត្តមាន'),'data-record-evidence')+'</div>'+
+  '<dl class="fire-detail">'+visible.filter(([k])=>r[k]!=null&&r[k]!=='').map(([k,t])=>'<dt>'+esc(t)+'</dt><dd>'+esc(r[k])+'</dd>').join('')+'</dl>');
+ d.querySelector('[data-edit-record]').onclick=()=>{d.close();A.editDrill(key);};
+ d.querySelector('[data-record-attendance]').onclick=()=>attendanceCard(r.date);
+ d.querySelector('[data-record-evidence]').onclick=()=>evidenceCard(r.date,'photo');
+}
+function render(host,api){
+ if(!host)return;
+ A=api;
+ const planRows=A.live('drill_plan').filter(r=>inPeriod(r.date)).sort(byDate);
+ const options=Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'));
+ const years=[...new Set([...A.years().map(String),A.year()])].filter(y=>y!=='all').sort().reverse();
+ const section=(title,attr,extra='')=>'<section class="panel fire-board-section"><div class="panel-head"><h2>'+esc(title)+'</h2>'+extra+'</div><div class="panel-body" '+attr+'></div></section>';
+ host.innerHTML='<div class="panel fire-board"><div class="panel-body"><div class="fire-board-header"><h2>'+esc(L('消防演習','Fire drill','សមយុទ្ធអគ្គិភ័យ'))+'</h2>'+
+  button(L('＋ 新增計劃','＋ New plan','បន្ថែមផែនការ'),'data-plan-new',true)+'</div><div class="fire-actions fire-filters">'+
+  '<label>'+esc(L('年度','Year','ឆ្នាំ'))+' <select data-fire-year><option value="all">'+esc(L('全部年度','All years','គ្រប់ឆ្នាំ'))+'</option>'+
+  years.map(y=>'<option value="'+y+'" '+(A.year()===y?'selected':'')+'>'+y+'</option>').join('')+'</select></label>'+
+  '<label>'+esc(L('月份','Month','ខែ'))+' <select data-month><option value="">'+esc(L('全部月份','All months','គ្រប់ខែ'))+'</option>'+
+  options.map(m=>'<option value="'+m+'" '+(m===month.slice(-2)?'selected':'')+'>'+m+'</option>').join('')+'</select></label></div>'+
+  '<div class="fire-board-fix" data-fire-fix></div><div data-fire-cards></div></div></div>'+
+  section(L('人數圖表','Headcount chart','ក្រាហ្វចំនួន'),'data-fire-chart')+
+  section(L('演習紀錄列表','Drill records','បញ្ជីកំណត់ត្រាសមយុទ្ធ'),'data-fire-records',button(L('＋ 新增紀錄','＋ Add record','បន្ថែមកំណត់ត្រា'),'data-fire-record-new'))+
+  section(L('計劃列表與送審','Plans and review','បញ្ជីផែនការ និងសំណើ'),'data-fire-plans')+
+  section(L('照片、簽到與簡報','Photos, sign-ins and decks','រូបថត និងវត្តមាន'),'data-evidence-list','<div class="fire-actions">'+
+  button(L('智慧匯入','Smart import','នាំចូលឆ្លាតវៃ'),'data-import')+button(L('驗廠日出勤','Audit-day attendance','វត្តមានថ្ងៃសវនកម្ម'),'data-attendance')+'</div>')+
+  '<section class="panel fire-board-section"><div class="panel-head"><h2>'+esc(L('人員與資料管理','Personnel and data','បុគ្គលិក និងទិន្នន័យ'))+'</h2></div><div class="panel-body fire-actions">'+
+  button(L('消防演習人員','Fire drill personnel','បុគ្គលិកសមយុទ្ធ'),'data-people')+
+  button(L('上傳雲端','Upload to cloud','ផ្ទុកឡើងពពក'),'data-fire-up')+button(L('下載雲端','Pull from cloud','ទាញយកពីពពក'),'data-fire-down')+
+  button(L('匯出 Excel','Export Excel','នាំចេញ Excel'),'data-fire-download')+
+  button(L('下載本機附件 ZIP','Download local attachments ZIP','ទាញយកឯកសារ ZIP'),'data-fire-backup')+
+  '<a class="btn" href="ac_hra_certificate_visa_v1.html">'+esc(L('消防演習證書','Drill certificates','វិញ្ញាបនបត្រ'))+'</a>'+
+  '<a class="btn" href="../ac-audit/vrt_training_v1.html?from=hra#materials">'+esc(L('演習教材','Drill materials','ឯកសារសមយុទ្ធ'))+'</a></div></section>';
+ host.querySelector('[data-fire-year]').onchange=e=>A.selectYear(e.target.value);
+ host.querySelector('[data-month]').onchange=e=>{month=e.target.value;A.render();};
+ const actions={
+  planNew:newOnlinePlan,fireRecordNew:()=>A.editDrill(),people:()=>editPeople(),import:()=>openImport(),attendance:()=>attendanceCard(),
+  fireUp:()=>A.push().catch(()=>{}),fireDown:()=>A.pull(),fireBackup:downloadEvidence,openDrill:openDrillRecord,daySummary:attendanceCard,manageDay:manageEvidence,
+  plan:planCard,planEdit:k=>{const r=A.live('drill_plan').find(p=>p._k===k);if(r&&canEdit(r))editPlan(r);},
+  planReview:k=>{const r=A.live('drill_plan').find(p=>p._k===k);if(r&&canEdit(r))previewRequest(r);},
+  evidence:(type,b)=>evidenceCard(b.dataset.day,type)
+ };
+ host.onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  for(const [name,action] of Object.entries(actions))if(Object.hasOwn(b.dataset,name)){action(b.dataset[name],b);break;}
+ };
+ renderDashboard(host,planRows,[]);
+ const stamp=host.firstChild;
+ readEvidence().then(items=>{if(stamp.isConnected)renderDashboard(host,planRows,items);}).catch(e=>{if(stamp.isConnected)A.toast(msg(e));});
 }
 g.HRAFireDrill={render,attendanceCard,importPowerPoint,importWord,inMonth:date=>!month||ym(date).slice(5)===month.slice(-2)};
 })(window);
