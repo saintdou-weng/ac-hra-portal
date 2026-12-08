@@ -37,7 +37,7 @@
   }
   async function parse(file) {
     const XLSX = await excel(), wb = XLSX.read(await file.arrayBuffer(),{type:'array'});
-    const id = /^(?:id|employee ?(?:id|no\.?|number|code)|factory ?id|staff ?(?:id|no\.?)|工號|員工編號|員工代號|អត្តលេខ)$/i;
+    const id = /^(?:id|employee ?(?:id|no\.?|number|code)|factory ?id|vrt\s*(?:card|code)|staff ?(?:id|no\.?)|工號|員工編號|員工代號|អត្តលេខ)$/i;
     const sex = /^(?:sex|gender|性別|ភេទ)$/i, dept = /^(?:dept\.?|department|部門|部門名稱|部門代號|ផ្នែក)$/i;
     const state = /^(?:status|employee status|狀態|在職狀態)$/i;
     const lists = [];
@@ -67,7 +67,7 @@
     if (response?.locked) status.textContent = response.enabled ?
       '排程已啟用。輸入管理碼可上傳或登記已發 / Schedule active. Enter the access code to manage delivery.' :
       '雲端排程尚未啟用 / Monthly schedule is not active.';
-    else if (response?.receipt?.sentAt) status.textContent = '已發送 / Sent · #' + response.receipt.messageId;
+    else if (response?.receipt?.sentAt) status.textContent = '已發送 / Sent'+(response.receipt.messageId?' · #' + response.receipt.messageId:'')+(response.receipt.source?' · '+response.receipt.source:'');
     else if (response?.receipt?.parts) status.textContent = '部分送達，點發送續傳 / Partially delivered, press Send to resume.';
     else if (response?.stored) status.textContent = '雲端已收 / Uploaded to cloud';
     else if (!staged) status.textContent = '本月尚無上傳或送達紀錄 / No upload or confirmed delivery.';

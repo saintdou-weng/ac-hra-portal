@@ -64,7 +64,7 @@ function hraNoticeHRPay_(month) {
   const keys = Object.keys(manifest.hashes || {}).filter(k => k.startsWith(prefix));
   if (!keys.includes(prefix + 'meta')) return null;
   const meta = hraNoticeJson_(url, {action:'smartBucket',tool,bucket:prefix + 'meta'});
-  const newest = (meta.records || []).filter(x => x.kind === 'meta' && String(x.key || '').startsWith(month))
+  const newest = (meta.records || []).filter(x => x.kind === 'meta' && String(x.key || '').startsWith(month) && !/^psjhr(?:-|$)/i.test(String(x.data?.format || '')))
     .map(x => String(x.key)).sort().pop();
   if (!newest) return null;
   const shards = keys.filter(k => /^e\d+$/.test(k.slice(prefix.length)));
@@ -146,9 +146,23 @@ function hraNoticeDeliver_(key, blocks, source) {
   for (let i=0;i<state.parts;i++) P().deleteProperty(HRA_NOTICE_PREFIX + key + '_part_' + i);
   return state;
 }
+function hraNoticeHRPayReceipt_(month) {
+  const url = P().getProperty('HRA_NOTICE_HRPAY_URL');
+  if (!url) return null;
+  const response = hraNoticeJson_(url, {action:'employeeNoticeReceipt',period:month});
+  if (response.period !== month || typeof response.sent !== 'boolean') throw Error('HRA Pay receipt could not be verified');
+  return response.sent ? {sentAt:response.sentAt||nowIso(),messageId:response.messageId||'',source:'HRA Pay · 人事已發 / Sent by HR'} : null;
+}
 function hraNoticeEmployeeSend_(month, stored) {
   const key = 'employee_' + month;
-  if (hraNoticeRead_(key)?.parts) return hraNoticeDeliver_(key, []);
+  const previous = hraNoticeRead_(key);
+  if (previous?.sentAt) return previous;
+  if (previous?.parts) return hraNoticeDeliver_(key, []);
+  const receipt = hraNoticeHRPayReceipt_(month);
+  if (receipt) {
+    hraNoticeWrite_(key,receipt);
+    return receipt;
+  }
   const entry = stored || hraNoticeHRPay_(month) || hraNoticePSJHR_(month);
   return entry ? hraNoticeDeliver_(key, HRANotices.employee(month, entry.counts, entry.source), entry.source) : null;
 }
@@ -253,7 +267,8 @@ function verifyHRAMonthlyNoticeSetup() {
     calendar:hraNoticeToolRows_('calendar').length > 0,
     certificates:hraNoticeToolRows_('certificate_visa').length > 0,
     previousMonthPSJHR:!!hraNoticePSJHR_(month),
-    previousMonthHRPay:!!hraNoticeHRPay_(month)
+    previousMonthHRPay:!!hraNoticeHRPay_(month),
+    previousMonthSentByHR:!!hraNoticeHRPayReceipt_(month)
   };
   console.log(JSON.stringify(check));
   return check;
