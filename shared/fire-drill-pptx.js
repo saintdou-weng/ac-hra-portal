@@ -8,7 +8,7 @@ const find=(el,name)=>el.getElementsByTagNameNS('*',name);
 const bytes=x=>new Uint8Array(x);
 function inspectFile(file, cb){
  return file.arrayBuffer().then(buf=>{
-  if(file.size>65*1024*1024)throw Error('PowerPoint exceeds 65 MB');
+  if(file.size>100*1024*1024)throw Error('PowerPoint exceeds 100 MB');
   const c=g.XLSX.CFB.read(bytes(buf),{type:'array'});
   const entries=new Map(c.FullPaths.map((p,i)=>[p.slice(p.indexOf('/')+1),c.FileIndex[i]]));
   const parser=new DOMParser();
@@ -38,13 +38,41 @@ function inspectFile(file, cb){
   return cb(slides.length?slides:[...entries.keys()].filter(p=>/^ppt\/slides\/slide\d+\.xml$/.test(p)).sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})),read,rels,entries);
  });
 }
+function rosterTables(x){
+ const columns=[
+  ['emp',/^(?:employee\s*(?:id|number|no\.?)|staff\s*(?:id|number|no\.?)|工號|员工编号|員工編號|អត្តលេខ|id)$/i],
+  ['name',/^(?:name|employee name|姓名|ឈ្មោះ)$/i],
+  ['sex',/^(?:gender|sex|性別|性别|ភេទ)$/i],
+  ['dept',/^(?:department|dept\.?|部門|部门|ផ្នែក)$/i],
+  ['sign',/^(?:signature|signed|簽名|签名|ហត្ថលេខា)$/i]
+ ];
+ const cellText=c=>Array.from(find(c,'t'),t=>t.textContent.trim()).join(' ').trim();
+ return Array.from(find(x,'tbl'),tbl=>{
+  const data=Array.from(find(tbl,'tr'),r=>Array.from(find(r,'tc'),cellText));
+  const ri=data.findIndex(row=>row.some(v=>columns[0][1].test(v))&&row.some(v=>columns.slice(1).some(([,rx])=>rx.test(v))));
+  if(ri<0)return [];
+  const fields=Object.fromEntries(columns.map(([k,rx])=>[k,data[ri].findIndex(v=>rx.test(v))]));
+  return data.slice(ri+1).map((row,i)=>{
+   const val=key=>row[fields[key]]||'';
+   return {i:i+1,candidate:val('emp'),name:val('name'),sex:val('sex'),dept:val('dept'),signatureHint:!!val('sign')};
+  }).filter(r=>/^[A-Za-z0-9-]{2,16}$/.test(r.candidate)&&/\d/.test(r.candidate));
+ }).filter(rows=>rows.length);
+}
+function datesIn(text){
+ const dates=new Set();
+ const add=(y,m,d)=>{if(+y<1995||+m<1||+m>12||+d<1||+d>31)return;dates.add(y+'-'+m.padStart(2,'0')+'-'+d.padStart(2,'0'));};
+ for(const m of text.matchAll(/\b(20\d{2})[./-](\d{1,2})[./-](\d{1,2})\b/g))add(m[1],m[2],m[3]);
+ for(const m of text.matchAll(/\b(\d{1,2})[./-](\d{1,2})[./-](20\d{2})\b/g))add(m[3],m[2],m[1]);
+ return [...dates];
+}
 async function readDeck(file,onStatus){
  return inspectFile(file,async(parts,read,rels,entries)=>{
-  const slides=[],items=[],seen=new Map();
+  const slides=[],items=[],tables=[],seen=new Map();
   for(const [i,part] of parts.entries()){
    const x=read(part);if(!x)continue;
    const n=i+1,caption=Array.from(find(x,'t'),t=>t.textContent.trim()).filter(Boolean).join('\n');
    slides.push({n,caption});
+   for(const [i,rows] of rosterTables(x).entries())tables.push({n,table:i+1,rows,caption,dates:datesIn(caption)});
    const related=rels(part);
    for(const el of find(x,'blip')){
     const path=related.get(attr(el,'embed'));if(!path)continue;
@@ -59,7 +87,7 @@ async function readDeck(file,onStatus){
    if(i%4===3)await new Promise(r=>setTimeout(r,0));
   }
   if(!slides.length)throw Error('No readable slides');
-  return {slides,items,name:file.name};
+  return {slides,items,tables,dates:datesIn(slides.map(s=>s.caption).join('\n')),name:file.name};
  });
 }
 function sheetCanvas(bitmap,w,h){

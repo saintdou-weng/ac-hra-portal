@@ -158,6 +158,66 @@ function taskFields(tasks){return tasks.map(({time,...row})=>row);}
 function memberLabel(member){
  return [member.id,member.name].filter(Boolean).join(' · ');
 }
+function positionLabel(member){
+ return [member.position,member.dept].filter(Boolean).join(' · ');
+}
+const roleHint=p=>/(?:supervisor|chief|manager|leader|nurse|compliance|asst\.?|assistant|主任|主管|經理|護理)/i.test(p||'');
+function linkedFields(p){return {id:p.id,name:p.name,position:p.position,dept:p.dept,linked:true};}
+function matchPersonnel(members,people){
+ let n=0;
+ for(const m of members){
+  const match=g.HRAFireData.exact(people,m);
+  if(match){Object.assign(m,linkedFields(match));n++;}
+ }
+ return n;
+}
+function personFields(m={}){
+ const fields=[
+  ['id','工號','Employee ID','លេខបុគ្គលិក'],['name','姓名／班組','Name or team','ឈ្មោះ ឬក្រុម'],
+  ['position','職位','Job title','មុខតំណែង']
+ ];
+ return '<div class="fire-fields">'+fields.map(([k,z,e,h])=>'<label>'+esc(L(z,e,h))+'<input data-member-'+k+' value="'+esc(m[k]||'')+'"></label>').join('')+'</div>'+
+  '<div class="fire-actions">'+button(L('找 PSJHR 員工','Find PSJHR employee','ស្វែងរកបុគ្គលិក PSJHR'),'data-lookup')+
+  '<span data-lookup-note role="status"></span></div><div data-lookup-list></div>';
+}
+function personValues(host){
+ return Object.fromEntries(['id','name','position'].map(k=>[k,words(host.querySelector('[data-member-'+k+']').value)]));
+}
+function bindPersonLookup(host,directory){
+ const go=host.querySelector('[data-lookup]'),notes=host.querySelector('[data-lookup-note]'),output=host.querySelector('[data-lookup-list]');
+ let chosen=null,version=0;
+ function search(){
+  const v=personValues(host),query=v.id||v.name,index=++version;
+  if(!query){notes.textContent=L('輸入工號或姓名','Enter an ID or name','បញ្ចូលលេខ ឬឈ្មោះ');output.replaceChildren();return;}
+  directory().then(people=>{
+   if(index!==version||!host.isConnected)return;
+   const byId=g.HRAFireData.search(people,query);
+   const matches=byId.length||!v.id?byId:g.HRAFireData.search(people,v.name);
+   notes.innerHTML=matches.length?'':people.size?esc(L('沒有相符員工，可手動填寫。','No match. You can enter details manually.','រកមិនឃើញបុគ្គលិក។')):
+    esc(L('本機尚無 PSJHR 名冊。','PSJHR directory is unavailable on this device.','មិនមានបញ្ជី PSJHR ក្នុងឧបករណ៍នេះ។'))+
+    ' <a href="../psjhr/" target="_blank" rel="noopener">PSJHR ↗</a>';
+   output.replaceChildren();
+   for(const m of matches){
+    const b=D.createElement('button');b.type='button';b.className='btn';
+    b.textContent=[memberLabel(m),positionLabel(m)].filter(Boolean).join(' — ');
+    b.onclick=()=>{
+     for(const k of ['id','name','position'])host.querySelector('[data-member-'+k+']').value=m[k]||'';
+     chosen=m;output.replaceChildren();notes.textContent=L('已帶入 PSJHR 資料','PSJHR details applied','បានបញ្ចូលព័ត៌មាន PSJHR');
+    };
+    output.append(b);
+   }
+  }).catch(()=>{if(index===version)notes.textContent=L('無法讀取 PSJHR 名冊。','Could not read the PSJHR directory.','មិនអាចអានបញ្ជី PSJHR។');});
+ }
+ let debounce;
+ for(const field of host.querySelectorAll('[data-member-id],[data-member-name]'))field.oninput=()=>{
+  clearTimeout(debounce);debounce=setTimeout(search,250);
+ };
+ go.onclick=()=>{clearTimeout(debounce);search();};
+ host._person=()=>{
+  const current=personValues(host);
+  return chosen&&idValue(current.id)===idValue(chosen.id)?{...linkedFields(chosen),...current}:current;
+ };
+}
 function sourceAssignments(value){
  const split=text=>text.split(/[,;；、\n](?![^()]*\))/).map(words).filter(Boolean);
  return split(value||'').flatMap(text=>{
@@ -177,7 +237,7 @@ function rosterData(r={},fallback=DEFAULT_TASKS()){
    const name=id?'':value;
    let member=members.find(p=>id?p.id===id:p.name?.toLowerCase()===name.toLowerCase());
    if(!member){member={key:'source-'+value.toLowerCase(),id,name};members.push(member);}
-   return {member:member.key,point};
+   return {member:member.key,point,legacy:true};
   });
   return task;
  });
@@ -187,7 +247,8 @@ function assignmentText(task,members){
  if(!Array.isArray(task.assignments))return task.people||'';
  return task.assignments.flatMap(a=>{
   const p=members.find(m=>m.key===a.member);
-  return p?[memberLabel(p)+(a.point?' ('+a.point+')':'')]:[];
+  const point=p&&(a.legacy!==false&&p.linked&&roleHint(a.point)?'':a.point);
+  return p?[memberLabel(p)+([p.position,point,a.duty].some(Boolean)?' ('+[p.position,point,a.duty].filter(Boolean).join(' · ')+')':'')]:[];
  }).join('、');
 }
 function snapshotTasks(tasks,members){
@@ -199,25 +260,35 @@ function settingsFrom(draft){
 }
 function assignmentPicker(task,members){
  if(!members.length)return '<p class="fire-note">'+esc(L('請先到人員名單新增姓名或工號。','Add names or IDs to the personnel list first.','សូមបន្ថែមឈ្មោះ ឬលេខបុគ្គលិកជាមុន។'))+'</p>';
- const assigned=new Map(task.assignments.map(a=>[a.member,a.point]));
+ const assigned=new Map();
+ for(const a of task.assignments){
+  const p=members.find(m=>m.key===a.member);
+  const current=assigned.get(a.member)||{point:'',duty:'',legacy:a.legacy};
+  const point=a.legacy!==false&&p?.linked&&roleHint(a.point)?'':a.point;
+  current.point=[current.point,point].filter(Boolean).join(' / ');
+  current.duty=[current.duty,a.duty].filter(Boolean).join(' / ');
+  assigned.set(a.member,current);
+ }
  return '<div class="fire-person-options"><label>'+esc(L('搜尋姓名或工號','Search names or IDs','ស្វែងរកឈ្មោះ ឬលេខ'))+
   '<input type="search" data-find-member></label>'+members.map(member=>
   '<div class="fire-option" data-person-option data-member="'+esc(member.key)+'" data-search="'+esc(memberLabel(member).toLowerCase())+'">'+
    '<label class="fire-select-person"><input type="checkbox" data-pick-member '+(assigned.has(member.key)?'checked':'')+'> '+esc(memberLabel(member))+'</label>'+
-   '<label class="fire-assigned-point" '+(assigned.has(member.key)?'':'hidden')+'>'+esc(L('負責位置／分工','Assigned point or role','ទីតាំង ឬតួនាទី'))+
-   '<input data-person-point value="'+esc(assigned.get(member.key)||'')+'"></label></div>').join('')+'</div>';
+   (positionLabel(member)?'<small>'+esc(positionLabel(member))+'</small>':'')+
+   '<div class="fire-assigned-point" '+(assigned.has(member.key)?'':'hidden')+'>'+
+   '<label>'+esc(L('負責位置','Assigned point','ទីតាំង'))+'<input data-person-point value="'+esc(assigned.get(member.key)?.point||'')+'"></label>'+
+   '<label>'+esc(L('本次職務／分工','Duty for this drill','តួនាទីក្នុងសមយុទ្ធ'))+'<input data-person-duty value="'+esc(assigned.get(member.key)?.duty||'')+'"></label></div></div>').join('')+'</div>';
 }
 function bindAssignmentPicker(host,update){
  const rows=[...host.querySelectorAll('[data-person-option]')],filter=host.querySelector('[data-find-member]');
  if(!filter)return;
  function apply(){
-  update(rows.filter(row=>row.querySelector('[data-pick-member]').checked).map(row=>({member:row.dataset.member,point:words(row.querySelector('[data-person-point]').value)})));
+  update(rows.filter(row=>row.querySelector('[data-pick-member]').checked).map(row=>({member:row.dataset.member,point:words(row.querySelector('[data-person-point]').value),duty:words(row.querySelector('[data-person-duty]').value),legacy:false})));
  }
  filter.oninput=()=>{const q=words(filter.value).toLowerCase();for(const row of rows)row.hidden=!row.dataset.search.includes(q);};
  rows.forEach(row=>{
   const check=row.querySelector('[data-pick-member]'),point=row.querySelector('.fire-assigned-point');
   check.onchange=()=>{point.hidden=!check.checked;apply();};
-  point.querySelector('input').oninput=apply;
+  point.querySelectorAll('input').forEach(input=>input.oninput=apply);
  });
 }
 function taskGroups(tasks,render){
@@ -227,8 +298,9 @@ function editPeople(seed){
  const records=history(),current=records[0],r=seed||current||{};
  let {tasks,members}=rosterData(r),sourceName=r.sourceName||'',view='members';
  const d=widget(L('消防演習人員與分工','Fire drill personnel and assignments','បុគ្គលិក និងតួនាទីសមយុទ្ធ'),
-  '<form class="fire-roster"><div class="fire-actions">'+button(L('人員名單','Personnel list','បញ្ជីបុគ្គលិក'),'data-view="members"')+
-  button(L('作業分工','Task assignments','ចាត់តាំងការងារ'),'data-view="tasks"')+button(L('從 Word 帶入','Import from Word','នាំចូលពី Word'),'data-roster-import')+
+  '<form class="fire-roster"><div class="fire-actions fire-roster-tools">'+button(L('人員名單','Personnel list','បញ្ជីបុគ្គលិក'),'data-view="members"')+
+  button(L('作業與地點','Tasks and locations','ការងារ និងទីតាំង'),'data-view="tasks"')+button(L('從 Word 帶入','Import from Word','នាំចូលពី Word'),'data-roster-import')+
+  button(L('從 PSJHR 更新人員','Refresh people from PSJHR','ធ្វើបច្ចុប្បន្នភាពពី PSJHR'),'data-roster-sync')+
   '<input type="file" data-roster-file accept=".doc,.docx" hidden></div><div data-roster-pane></div>'+
   '<details><summary>'+esc(L('計劃預設資料','Plan defaults','ព័ត៌មានផែនការលំនាំដើម'))+'</summary><div class="fire-fields">'+
   ['participants','site','exits'].map(k=>inputField(FIREFIELDS.find(f=>f[0]===k),r[k])).join('')+'</div></details>'+
@@ -236,9 +308,16 @@ function editPeople(seed){
    '<p>'+esc([v.sourceName,v.participants,v.site].filter(Boolean).join(' · '))+'</p>'+taskDetails(v.tasks)+'</details>').join('')+'</details>':'')+
   '<div class="fire-roster-save fire-actions"><button class="btn primary" type="submit">'+esc(L('儲存人員與分工','Save personnel and assignments','រក្សាទុកបុគ្គលិក និងតួនាទី'))+'</button><span data-status role="status"></span></div></form>');
  const form=d.querySelector('form'),pane=d.querySelector('[data-roster-pane]'),status=d.querySelector('[data-status]');
+ const title=d.querySelector('.fire-head');
+ const syncHeight=()=>d.style.setProperty('--fire-head-height',title.offsetHeight+'px');
+ syncHeight();
+ if(typeof ResizeObserver==='function'){
+  const observer=new ResizeObserver(syncHeight);observer.observe(title);
+  d.addEventListener('close',()=>observer.disconnect(),{once:true});
+ }
  const input=(label,attr,value='')=>'<label>'+esc(label)+'<input '+attr+' value="'+esc(value)+'"></label>';
- const idLabel=L('工號','Employee ID','លេខបុគ្គលិក'),nameLabel=L('姓名／班組','Name or team','ឈ្មោះ ឬក្រុម');
- const memberInputs=(m={})=>input(idLabel,'data-member-id',m.id)+input(nameLabel,'data-member-name',m.name);
+ let peopleRequest;
+ const directory=()=>peopleRequest||(peopleRequest=g.HRAFireData.directory());
  const value=(host,attribute)=>words(host.querySelector('['+attribute+']').value);
  let openTask='';
  let editingMember='';
@@ -255,13 +334,15 @@ function editPeople(seed){
  function paint(){
   for(const tab of d.querySelectorAll('[data-view]')){const selected=tab.dataset.view===view;tab.classList.toggle('primary',selected);tab.setAttribute('aria-pressed',selected);}
   if(view==='members'){
-   pane.innerHTML='<div class="fire-fields fire-add-person">'+memberInputs()+button(L('新增人員','Add person','បន្ថែមបុគ្គលិក'),'data-add-person')+'</div>'+
+   pane.innerHTML='<div class="fire-add-person fire-record">'+personFields()+button(L('＋ 新增人員','＋ Add person','បន្ថែមបុគ្គលិក'),'data-add-person',true)+'</div>'+
     '<div class="fire-person-list">'+members.map((m,i)=>'<article class="fire-record" data-member-index="'+i+'"><b>'+esc(memberLabel(m))+'</b>'+
-      (editingMember===m.key?'<div class="fire-fields">'+memberInputs(m)+'</div>':'')+
+      (positionLabel(m)?'<small>'+esc(positionLabel(m))+'</small>':'')+
+      (editingMember===m.key?personFields(m):'')+
       '<div class="fire-actions">'+(editingMember===m.key?
        button(L('套用','Apply','អនុវត្ត'),'data-apply-person',true)+button(L('取消','Cancel','បោះបង់'),'data-cancel-person'):
-       button(L('編輯','Edit','កែ'),'data-edit-person')+
-       button(L('移除','Remove','ដកចេញ'),'data-remove-person'))+'</div></article>').join('')+'</div>';
+       button(L('編輯人員','Edit person','កែបុគ្គលិក'),'data-edit-person')+
+       button(L('移除人員','Remove person','ដកបុគ្គលិក'),'data-remove-person'))+'</div></article>').join('')+'</div>';
+   pane.querySelectorAll('.fire-add-person,[data-member-index]:has([data-member-id])').forEach(box=>bindPersonLookup(box,directory));
   }else{
    pane.innerHTML='<div class="fire-actions fire-task-tools">'+button(L('新增作業','Add task','បន្ថែមការងារ'),'data-add-task')+'</div>'+
     taskGroups(tasks,taskCard);
@@ -273,12 +354,13 @@ function editPeople(seed){
   }
  }
  function saveMember(host,target){
-  const id=value(host,'data-member-id'),name=value(host,'data-member-name');
+  const record=host._person(),{id,name}=record;
   if(!name&&!id){status.textContent=L('請輸入姓名或工號。','Enter a name or ID.','សូមបញ្ចូលឈ្មោះ ឬលេខ។');return;}
   if(members.some(m=>m!==target&&(id?id===m.id:!m.id&&name.toLowerCase()===m.name?.toLowerCase()))){
    status.textContent=L('名單已有這位人員。','This person is already listed.','បុគ្គលិកនេះមានក្នុងបញ្ជីរួចហើយ។');return;
   }
-  if(target)Object.assign(target,{id,name});else members.push({key:crypto.randomUUID(),id,name});
+  if(target)Object.assign(target,idValue(id)!==idValue(target.id)&&!record.linked?{linked:false,dept:'',...record}:record);
+  else members.push({key:crypto.randomUUID(),...record});
   status.textContent='';editingMember='';paint();
  }
  function taskSettings(task,index){
@@ -307,6 +389,12 @@ function editPeople(seed){
   if(!isNew)box.querySelector('[data-remove-task]').onclick=()=>{tasks.splice(index,1);paint();};
  }
  d.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;status.textContent='';paint();});
+ d.querySelector('[data-roster-sync]').onclick=async()=>{
+  peopleRequest=null;const people=await directory();if(!d.open)return;
+  const n=matchPersonnel(members,people);
+  status.textContent=L('PSJHR 已配對','Matched to PSJHR','បានផ្គូផ្គង PSJHR')+': '+n+' / '+members.length;
+  paint();
+ };
  d.querySelector('[data-roster-import]').onclick=()=>d.querySelector('[data-roster-file]').click();
  d.querySelector('[data-roster-file]').onchange=async e=>{
   const file=e.target.files[0];if(!file)return;
@@ -316,6 +404,8 @@ function editPeople(seed){
    if(!d.open)return;
    const data=rosterData({...draft,members});
    tasks=data.tasks;members=data.members;sourceName=draft.sourceName;
+   matchPersonnel(members,await directory());
+   if(!d.open)return;
    for(const key of ['participants','site','exits'])form.elements.namedItem(key).value=draft[key]||'';
    editingMember='';openTask='';view='members';status.textContent=L('已帶入 Word 人員和作業。','Personnel and tasks imported from Word.','បាននាំចូលបុគ្គលិក និងការងារពី Word។');paint();
   }catch(err){status.textContent=msg(err);}
@@ -326,7 +416,7 @@ function editPeople(seed){
   const person=b.closest('[data-member-index]'),m=person?members[+person.dataset.memberIndex]:null;
   if(b.hasAttribute('data-add-person'))saveMember(b.closest('.fire-add-person'));
   if(b.hasAttribute('data-apply-person'))saveMember(person,m);
-  if(b.hasAttribute('data-edit-person')){editingMember=m.key;paint();}
+  if(b.hasAttribute('data-edit-person')){editingMember=m.key;paint();pane.querySelector('[data-member-index="'+person.dataset.memberIndex+'"] [data-member-id]')?.focus();}
   if(b.hasAttribute('data-cancel-person')){editingMember='';paint();}
   if(b.hasAttribute('data-remove-person')){
    members=members.filter(p=>p!==m);
@@ -364,14 +454,15 @@ function taskCaption(task){
 function taskEditor(tasks,members){
  return taskGroups(tasks,(task,i)=>{
   const fields=[
+   ['label','作業名稱','Task name','ឈ្មោះការងារ','text'],
    ['time','開始時間','Start time','ម៉ោងចាប់ផ្តើម','time'],
    ['location','作業地點','Task location','ទីតាំងការងារ','text'],
    ['note','補充','Details','ព័ត៌មានបន្ថែម','text']
   ];
   return '<article class="fire-record fire-duty" data-plan-task="'+i+'"><b>'+esc((i+1)+'. '+taskLabel(task))+'</b>'+
-   '<p data-task-caption>'+esc(taskCaption(task)||L('待指派','To assign','មិនទាន់ចាត់តាំង'))+'</p><details data-plan-assign><summary>'+
-   esc(L('更換人員／地點／時間','Change people, place or time','ប្តូរបុគ្គលិក ទីតាំង ឬម៉ោង'))+'</summary><div class="fire-fields">'+
-   fields.map(([key,z,e,k,type])=>'<label>'+esc(L(z,e,k))+'<input data-plan-field="'+key+'" type="'+type+'" value="'+esc(task[key]||'')+'"></label>').join('')+'</div>'+
+   '<p data-task-caption>'+esc(taskCaption(task)||L('待指派','To assign','មិនទាន់ចាត់តាំង'))+'</p><details data-plan-assign><summary class="btn fire-edit-summary">'+
+   esc(L('編輯作業、人員與地點','Edit task, people and location','ប្តូរបុគ្គលិក ទីតាំង ឬម៉ោង'))+'</summary><div class="fire-fields">'+
+   fields.map(([key,z,e,k,type])=>'<label>'+esc(L(z,e,k))+'<input data-plan-field="'+key+'" type="'+type+'" value="'+esc(key==='label'?taskLabel(task):task[key]||'')+'"></label>').join('')+'</div>'+
    assignmentPicker(task,members)+'</details></article>';
  });
 }
@@ -381,6 +472,7 @@ function bindPlanTasks(host,tasks,members){
   const task=tasks[+card.dataset.planTask];
   const update=()=>{
    task.people=assignmentText(task,members);
+   card.querySelector('b').textContent=(+card.dataset.planTask+1)+'. '+taskLabel(task);
    card.querySelector('[data-task-caption]').textContent=taskCaption(task)||L('待指派','To assign','មិនទាន់ចាត់តាំង');
   };
   card.querySelectorAll('[data-plan-field]').forEach(field=>field.oninput=()=>{task[field.dataset.planField]=words(field.value);update();});
@@ -429,29 +521,70 @@ function editPlan(r={},file){
   ['title','site','participants','applicant'].map(k=>inputField(FIREFIELDS.find(f=>f[0]===k),r[k])).join('')+'</div>'+
   (file?'<p class="fire-note">'+esc(file.name)+' · '+esc(L('可先核對內容後直接預覽送審。','Review the imported content and preview the request.','សូមពិនិត្យមុនផ្ញើសំណើ។'))+'</p>'+
    '<label class="fire-check"><input type="checkbox" name="setup"'+(!activePeople()&&tasks.some(t=>t.people)?' checked':'')+'> '+esc(L('一併存為以後的人員設定','Save these assignments for future drills','រក្សាការចាត់តាំងសម្រាប់ពេលក្រោយ'))+'</label>':'')+
-  (tasks.length?'<details><summary>'+esc(L('新增本次人員','Add a person for this plan','បន្ថែមបុគ្គលិកសម្រាប់ផែនការនេះ'))+'</summary><div class="fire-fields">'+
-   '<label>'+esc(L('工號','Employee ID','លេខបុគ្គលិក'))+'<input data-plan-id></label>'+
-   '<label>'+esc(L('姓名／班組','Name or team','ឈ្មោះ ឬក្រុម'))+'<input data-plan-name></label>'+button(L('加入名單','Add to this plan','បន្ថែមទៅផែនការ'),'data-plan-add')+
-   '<span data-person-status role="status"></span></div></details><div data-plan-task-list></div>':'<div class="fire-fields">'+FIREFIELDS.filter(f=>f[4]==='area'&&f[0]!=='exits').map(f=>inputField(f,r[f[0]])).join('')+'</div>')+
+  (tasks.length?'<details><summary class="btn fire-edit-summary">'+esc(L('編輯本次人員與職位','Edit this plan’s people and job titles','កែបុគ្គលិក និងមុខតំណែង'))+'</summary>'+
+   '<div data-plan-members></div></details><div data-plan-task-list></div>':'<div class="fire-fields">'+FIREFIELDS.filter(f=>f[4]==='area'&&f[0]!=='exits').map(f=>inputField(f,r[f[0]])).join('')+'</div>')+
   '<div class="fire-fields">'+inputField(FIREFIELDS.find(f=>f[0]==='exits'),r.exits)+'</div>'+
   (r.sourceText?'<details><summary>'+esc(L('查閱 Word 原文','Read the original Word text','អានអត្ថបទ Word ដើម'))+'</summary><pre class="fire-preview">'+esc(r.sourceText)+'</pre></details>':'')+
   '<div class="fire-actions"><button class="btn" type="submit" value="draft">'+esc(L('儲存草稿','Save draft','រក្សាសេចក្តីព្រាង'))+'</button>'+
   '<button class="btn primary" type="submit" value="review">'+esc(L('儲存並預覽送審','Save and preview for review','រក្សាទុក និងមើលសំណើ'))+'</button></div><p data-status role="status"></p></form>');
  const form=d.querySelector('form'),status=d.querySelector('[data-status]'),list=d.querySelector('[data-plan-task-list]');
  if(list){
-  bindPlanTasks(list,tasks,members);
-  d.querySelector('[data-plan-add]').onclick=()=>{
-   const id=d.querySelector('[data-plan-id]'),name=d.querySelector('[data-plan-name]'),info=d.querySelector('[data-person-status]');
-   if(!words(id.value)&&!words(name.value)){info.textContent=L('請輸入姓名或工號。','Enter a name or ID.','សូមបញ្ចូលឈ្មោះ ឬលេខ។');return;}
-   if(members.some(m=>words(id.value)?m.id===words(id.value):m.name?.toLowerCase()===words(name.value).toLowerCase())){
-    info.textContent=L('名單已有這位人員。','This person is already listed.','បុគ្គលិកនេះមានក្នុងបញ្ជីរួចហើយ។');return;
-   }
+  const peopleHost=d.querySelector('[data-plan-members]');
+  let request,editing='';
+  const directory=()=>request||(request=g.HRAFireData.directory());
+  function paintPlanTasks(){
    const opened=[...list.querySelectorAll('details[data-plan-assign][open]')].map(n=>n.closest('[data-plan-task]').dataset.planTask);
-   members.push({key:crypto.randomUUID(),id:words(id.value),name:words(name.value)});
-   id.value='';name.value='';bindPlanTasks(list,tasks,members);
+   for(const t of tasks)t.people=assignmentText(t,members);
+   bindPlanTasks(list,tasks,members);
    for(const i of opened)list.querySelector('[data-plan-task="'+i+'"] details').open=true;
-   info.textContent=L('已加入，請到對應作業勾選。','Added. Select the person under the relevant task.','បានបន្ថែម។ សូមជ្រើសរើសនៅតាមការងារ។');
+  }
+  function paintPlanPeople(){
+   const assigned=new Set(tasks.flatMap(t=>t.assignments.map(a=>a.member)));
+   peopleHost.innerHTML='<div class="fire-record" data-plan-person-editor>'+personFields(members.find(x=>x.key===editing))+
+     '<div class="fire-actions">'+button(editing?L('套用更改','Apply changes','អនុវត្ត'):L('＋ 新增本次人員','＋ Add person for this plan','បន្ថែមបុគ្គលិក'),'data-apply-plan-person',true)+
+     button(L('更新 PSJHR 職位','Refresh PSJHR job titles','ធ្វើបច្ចុប្បន្នភាពមុខតំណែង'),'data-refresh-plan-people')+'</div></div>'+
+     '<div class="fire-person-list">'+members.filter(p=>assigned.has(p.key)||p.key===editing).map(p=>
+      '<article class="fire-record" data-plan-member="'+esc(p.key)+'"><b>'+esc(memberLabel(p))+'</b><small>'+esc(positionLabel(p))+'</small><div class="fire-actions">'+
+      button(L('編輯人員','Edit person','កែបុគ្គលិក'),'data-edit-plan-person')+button(L('移除本次人員','Remove from this plan','ដកចេញពីផែនការ'),'data-remove-plan-person')+'</div></article>').join('')+'</div>';
+   const editor=peopleHost.querySelector('[data-plan-person-editor]');
+   bindPersonLookup(editor,directory);
+   const noted=editor.querySelector('[data-lookup-note]');
+   editor.querySelector('[data-apply-plan-person]').onclick=()=>{
+    const record=editor._person(),{id,name}=record;
+    if(!id&&!name){noted.textContent=L('請輸入姓名或工號。','Enter a name or ID.','សូមបញ្ចូលឈ្មោះ ឬលេខ។');return;}
+    if(members.some(m=>m.key!==editing&&(id?idValue(m.id)===idValue(id):!m.id&&m.name?.toLowerCase()===name.toLowerCase()))){
+     noted.textContent=L('名單已有這位人員。','This person is already listed.','បុគ្គលិកនេះមានក្នុងបញ្ជីរួចហើយ។');return;
+    }
+    const p=members.find(m=>m.key===editing);
+    if(p)Object.assign(p,idValue(id)!==idValue(p.id)&&!record.linked?{linked:false,dept:'',...record}:record);
+    else members.push({key:crypto.randomUUID(),...record});
+    editing='';paintPlanTasks();paintPlanPeople();
+    peopleHost.querySelector('[data-lookup-note]').textContent=p?L('已更新本次人員。','Person updated for this plan.','បានកែបុគ្គលិក។'):
+     L('已加入，請到作業卡勾選。','Added. Select the person on the task card.','បានបន្ថែមបុគ្គលិក។');
+   };
+   editor.querySelector('[data-refresh-plan-people]').onclick=async()=>{
+    request=null;const people=await directory();
+    if(!d.open)return;
+    const n=matchPersonnel(members,people);
+    paintPlanTasks();paintPlanPeople();
+    peopleHost.querySelector('[data-lookup-note]').textContent=L('PSJHR 已配對','Matched to PSJHR','បានផ្គូផ្គង PSJHR')+': '+n;
+   };
+  }
+  peopleHost.onclick=e=>{
+   const row=e.target.closest('[data-plan-member]');if(!row)return;
+   if(e.target.closest('[data-edit-plan-person]')){
+    editing=row.dataset.planMember;paintPlanPeople();peopleHost.querySelector('[data-member-id]').focus();
+   }
+   if(e.target.closest('[data-remove-plan-person]')){
+    for(const task of tasks)task.assignments=task.assignments.filter(a=>a.member!==row.dataset.planMember);
+    const i=members.findIndex(m=>m.key===row.dataset.planMember);if(i>=0)members.splice(i,1);
+    editing='';paintPlanTasks();paintPlanPeople();
+   }
   };
+  paintPlanTasks();paintPlanPeople();
+  if(file||!r._k)directory().then(people=>{
+   if(d.open&&matchPersonnel(members,people)){paintPlanTasks();if(!peopleHost.contains(D.activeElement))paintPlanPeople();}
+  }).catch(()=>{});
  }
  const busy=on=>form.querySelectorAll('[type=submit]').forEach(b=>b.disabled=on);
  form.onsubmit=async event=>{
@@ -596,15 +729,15 @@ function loadScanner(){
   const js=D.createElement('script');js.src='../ac-ga-exp/shared/vrt-log-scan.js?v=20261208.3';js.onload=()=>g.VRTLogScan?res(g.VRTLogScan):rej(Error('Scanner unavailable'));js.onerror=()=>rej(Error('Scanner unavailable'));D.head.append(js);
  }).catch(e=>{scanner=null;throw e;}));
 }
-async function staffMap(){return (await loadScanner()).staff();}
+async function staffMap(){return g.HRAFireData.directory();}
 async function evidenceItem(type,date,blob,info={}){
  const fileHash=await hash(await blob.arrayBuffer());
  return {...info,id:[date,type,fileHash].join('|'),type,date,blob};
 }
 const chooseDate=()=>A.live('drill').filter(r=>!r.planned&&inPeriod(r.date)).sort(byDate)[0]?.date||'';
-function importOptions(){
+function importOptions(date){
  return '<p class="fire-note">'+esc(L('Word 帶入可編輯計劃。照片與簽到可直接加入已完成的演習。','Import Word into an editable plan. Attach photos and sign-ins to a completed drill.','នាំចូល Word ទៅផែនការដែលអាចកែបាន។ បន្ថែមរូបថត និងបញ្ជីវត្តមាន។'))+'</p>'+
-  '<label class="fire-inline">'+esc(L('紀錄日期','Record date','កាលបរិច្ឆេទ'))+' <input data-date type="date" value="'+esc(chooseDate())+'"></label>'+
+  '<label class="fire-inline">'+esc(L('紀錄日期','Record date','កាលបរិច្ឆេទ'))+' <input data-date type="date" value="'+esc(date||chooseDate())+'"></label>'+
   '<div class="fire-actions">'+button(L('PowerPoint (.pptx)','PowerPoint (.pptx)','PowerPoint (.pptx)'),'data-pick="pptx"',true)+button(L('匯入 Word 計劃 / ZIP','Import Word plan / ZIP','នាំចូលផែនការ Word / ZIP'),'data-pick="bundle"')+button(L('選演習照片','Select drill photos','ជ្រើសរូបថត'),'data-pick="photo"')+
   button(L('辨識簽到（照片／PDF／Excel）','Read sign-ins (image / PDF / Excel)','អានវត្តមាន រូបភាព / PDF / Excel'),'data-scan')+'</div>'+
   '<input type="file" data-file="bundle" accept=".doc,.docx,.zip,.pptx" hidden><input type="file" data-file="pptx" accept=".pptx" hidden><input type="file" data-file="photo" accept="image/*" multiple hidden><p data-status role="status"></p>';
@@ -644,6 +777,8 @@ async function importPowerPoint(file,date=chooseDate()){
  d.querySelector('.fire-body').innerHTML='<p class="fire-note">'+esc(file.name)+' · '+deck.slides.length+' '+esc(L('張投影片','slides','ស្លាយ'))+'</p>'+
   '<label class="fire-inline">'+esc(L('匯入到哪一天','Attach to date','ភ្ជាប់ទៅកាលបរិច្ឆេទ'))+' <input data-date type="date" value="'+esc(date)+'"></label>'+
   '<p class="fire-note">'+esc(L('簡報標註與照片日期可能不同。請核對日期和分類，可略過往年圖片。','Slide captions may differ from photo dates. Confirm the date and categories, and skip older material.','សូមពិនិត្យកាលបរិច្ឆេទ និងប្រភេទរូបភាព។'))+'</p>'+
+  (deck.dates.length?'<p class="fire-note">'+esc(L('簡報標註的日期','Dates printed on slides','កាលបរិច្ឆេទលើស្លាយ')+' · '+deck.dates.join(' · '))+'</p>':'')+
+  (deck.tables.length?'<label class="fire-check"><input type="checkbox" data-ppt-tables checked> '+esc(L('加入簡報人員表供核對','Import slide personnel tables for review','នាំចូលតារាងបុគ្គលិក'))+' · '+deck.tables.reduce((n,t)=>n+t.rows.length,0)+'</label>':'')+
   '<details><summary>'+esc(L('投影片文字','Slide text','អត្ថបទស្លាយ'))+'</summary><pre class="fire-preview">'+esc(deckText||L('沒有可直接讀取的文字。','No embedded text.','គ្មានអត្ថបទក្នុងឯកសារ។'))+'</pre></details>'+
   '<div class="fire-ppt-grid">'+deck.items.map((item,i)=>'<article data-media="'+i+'">'+
    '<img loading="lazy" src="'+localUrl(d,item.blob)+'" alt="'+esc(itemContext(item))+'"><strong>'+esc(itemContext(item))+'</strong>'+
@@ -692,29 +827,38 @@ async function importPowerPoint(file,date=chooseDate()){
     result.push(await evidenceItem(item.kind,day,item.blob,{name:file.name+' · '+itemContext(item),label:itemContext(item),
      rows,training:item.kind==='roster'?training:'',slide:item.slide,text:item.text||item.caption}));
    }
+   if(d.querySelector('[data-ppt-tables]')?.checked){
+    const tables=deck.tables.filter(t=>!t.dates.length||t.dates.includes(day));
+    for(const t of tables){
+     const label=L('投影片人員表','Slide personnel table','តារាងបុគ្គលិក')+' · '+t.n+'.'+t.table;
+     const rows=t.rows.map(r=>({...r,signed:false,verified:false}));
+     const source=new Blob([JSON.stringify({slide:t.n,table:t.table,rows})],{type:'application/json'});
+     result.push(await evidenceItem('roster',day,source,{name:file.name+' · '+label,label,rows,slide:t.n,text:t.caption}));
+    }
+   }
    result.push(await evidenceItem('reference',day,file,{name:file.name,label:L('PowerPoint 原檔','Original PowerPoint','PowerPoint ដើម'),text:deckText}));
    const n=await saveBatch(result);
    month=ym(day);A.showMonth(month);d.close();
    A.toast(L('PowerPoint 已匯入此裝置','PowerPoint imported on this device','បាននាំចូល PowerPoint ក្នុងឧបករណ៍')+' · '+n);
-   await evidenceCard(day,result.some(x=>x.type==='photo')?'photo':'reference');
+   await evidenceCard(day,result.some(x=>x.type==='roster')?'roster':result.some(x=>x.type==='photo')?'photo':'reference');
   }catch(e){st.textContent=msg(e);lock(false);}
  };
 }
-async function openImport(){
- const d=widget(L('消防演習智慧匯入','Smart import for fire drills','នាំចូលសមយុទ្ធឆ្លាតវៃ'),importOptions());
- const st=d.querySelector('[data-status]'),date=()=>d.querySelector('[data-date]').value;
+async function openImport(date){
+ const d=widget(L('消防演習智慧匯入','Smart import for fire drills','នាំចូលសមយុទ្ធឆ្លាតវៃ'),importOptions(typeof date==='string'?date:''));
+ const st=d.querySelector('[data-status]'),selectedDate=()=>d.querySelector('[data-date]').value;
  const buttons=d.querySelectorAll('[data-pick],[data-scan]');
  const lock=on=>buttons.forEach(b=>b.disabled=on);
- const requireDate=()=>{if(!validDate(date()))throw Error(L('請先選擇紀錄日期。','Select the record date first.','សូមជ្រើសកាលបរិច្ឆេទជាមុន។'));return date();};
+ const requireDate=()=>{if(!validDate(selectedDate()))throw Error(L('請先選擇紀錄日期。','Select the record date first.','សូមជ្រើសកាលបរិច្ឆេទជាមុន។'));return selectedDate();};
  buttons.forEach(b=>{if(b.dataset.pick)b.onclick=()=>d.querySelector('[data-file="'+b.dataset.pick+'"]').click();});
  d.querySelector('[data-file="pptx"]').onchange=async event=>{
-  const file=event.target.files[0];if(file)await importPowerPoint(file,date());
+  const file=event.target.files[0];if(file)await importPowerPoint(file,selectedDate());
  };
  d.querySelector('[data-file="photo"]').onchange=async event=>{
   lock(true);
   try{
    const files=[...event.target.files],ppt=files.find(f=>/\.pptx$/i.test(f.name));
-   if(ppt){await importPowerPoint(ppt,date());return;}
+   if(ppt){await importPowerPoint(ppt,selectedDate());return;}
    const day=requireDate(),items=[];
    for(const file of files){
     if(!/^image\/(?:png|jpe?g|webp|gif|avif)$/i.test(file.type))continue;
@@ -727,8 +871,8 @@ async function openImport(){
   const file=event.target.files[0];if(!file)return;
   lock(true);st.textContent=L('讀取中…','Reading…','កំពុងអាន…');
   try{
+   if(/\.pptx$/i.test(file.name)){await importPowerPoint(file,selectedDate());return;}
    if(file.size>65*1024*1024)throw Error(L('檔案超過 65 MB。','The file exceeds 65 MB.','ឯកសារលើស 65 MB។'));
-   if(/\.pptx$/i.test(file.name)){await importPowerPoint(file,date());return;}
    if(!/\.zip$/i.test(file.name)){
     editPlan(await readWord(file),file);return;
    }
@@ -749,10 +893,14 @@ async function openImport(){
      items.push(await evidenceItem(type,m.completedDate,blob,{name:item.path.split('/').pop(),label:words(item.label),rows,training:words(item.training),slide:Number(item.slide)||0,text:words(item.text)}));
     }
    }
+   if(m.attendanceFile==='attendance.json'){
+    await attendanceImport(new Blob([entry(z,m.attendanceFile)],{type:'application/json'}));
+   }
    const n=await saveBatch(items);
    month=ym(m.completedDate);A.showMonth(month);
    A.toast(L('已匯入本機照片／簽到表','Photos and sign-ins imported on this device','បាននាំចូលរូបថត និងបញ្ជីវត្តមាន')+' · '+n);
    if(draftFile&&!A.live('drill_plan').some(p=>p.date===draft.date&&p.title===draft.title))editPlan(draft,draftFile);
+   else if(m.attendanceFile==='attendance.json'){d.close();attendanceCard(m.completedDate);}
    else{d.close();await evidenceCard(m.completedDate,'photo');}
   }catch(e){st.textContent=msg(e);}finally{lock(false);event.target.value='';}
  };
@@ -807,14 +955,20 @@ function rowCard(asset,i,returnTo){
  const d=widget(L('簽到與員工核對','Verify sign-in and employee','ផ្ទៀងផ្ទាត់វត្តមាន និងបុគ្គលិក'),'<div data-employee-preview></div>'+
   '<p class="fire-note">'+esc(asset.name+' · '+row.i+' · '+(row.training||asset.training||''))+'</p><div data-crop></div>'+
   (row.signatureHint&&!row.verified?'<p class="fire-note">'+esc(L('此列疑似有簽名，請看原表核對。','Possible signature. Check the source row.','អាចមានហត្ថលេខា សូមពិនិត្យតាមប្រភព។'))+'</p>':'')+
-  '<div class="fire-fields"><label>'+esc(L('員工工號','Employee ID','លេខបុគ្គលិក'))+'<input data-id inputmode="numeric" value="'+esc(row.emp||row.candidate||'')+'"></label>'+
+  '<div data-sign-person>'+personFields({id:row.emp||row.candidate,name:row.name,position:row.position})+'</div>'+
+  '<div class="fire-fields"><label>'+esc(L('性別（依來源）','Sex (from source)','ភេទ'))+'<select data-sign-sex>'+
+   [['',L('待核對','Unknown','មិនទាន់ផ្ទៀងផ្ទាត់')],['M',L('男','Male','ប្រុស')],['F',L('女','Female','ស្រី')]].map(([v,h])=>'<option value="'+v+'" '+(v===g.HRAFireData.sex(row.sex)?'selected':'')+'>'+esc(h)+'</option>').join('')+'</select></label>'+
   '<label class="fire-check"><input type="checkbox" data-sign '+(row.signed?'checked':'')+'> '+esc(L('此列有簽名','Signature present','មានហត្ថលេខា'))+'</label></div>'+
-  '<div class="fire-actions">'+button(L('核對並連結員工','Verify and link employee','ផ្ទៀងផ្ទាត់ និងភ្ជាប់បុគ្គលិក'),'data-confirm',true)+button(L('返回名單','Back to roster','ត្រឡប់ទៅបញ្ជី'),'data-back')+'</div>'+
+  '<div class="fire-actions">'+button(L('確認並儲存這列','Confirm and save this row','បញ្ជាក់ និងរក្សាទុក'),'data-confirm',true)+button(L('返回名單','Back to roster','ត្រឡប់ទៅបញ្ជី'),'data-back')+'</div>'+
   '<p data-status role="status"></p>');
  d.querySelector('[data-crop]').innerHTML=rowPreview(d,asset,row);
  d.querySelector('[data-back]').onclick=returnTo;
- const data=d.querySelector('[data-employee-preview]');
+ const data=d.querySelector('[data-employee-preview]'),person=d.querySelector('[data-sign-person]');
+ let request;
+ const directory=()=>request||(request=staffMap());
+ bindPersonLookup(person,directory);
  async function showEmployee(r){
+  if(!r.linked){data.replaceChildren();return;}
   if(typeof g.vrtEmpBlock==='function')data.innerHTML=await g.vrtEmpBlock(r.emp,r.name,{dept:r.dept});
   else{const a=D.createElement('a');a.href='../psjhr/#empno-'+encodeURIComponent(r.emp);a.textContent=r.name||r.emp;data.replaceChildren(a);}
  }
@@ -822,18 +976,28 @@ function rowCard(asset,i,returnTo){
  d.querySelector('[data-confirm]').onclick=async event=>{
   const b=event.currentTarget;const st=d.querySelector('[data-status]');b.disabled=true;
   try{
-   const id=idValue(d.querySelector('[data-id]').value),roster=await staffMap(),emp=roster.get(id);
-   if(!emp)throw Error(L('本機 HR 名冊未找到此工號。請開啟 PSJHR 同步名冊，並對照簽到原圖。','This ID was not found in the local HR roster. Sync PSJHR and compare the source row.','រកមិនឃើញលេខនេះក្នុងបញ្ជី HR។ សូមធ្វើសមកាលកម្ម PSJHR។'));
-   asset.rows[i]={...row,emp:id,name:emp.name,dept:emp.dept,signed:d.querySelector('[data-sign]').checked,verified:true};
+   const p=person._person(),emp=g.HRAFireData.exact(await directory(),p),id=idValue(p.id||emp?.id);
+   if(!id&&!p.name)throw Error(L('請填來源工號或姓名。','Enter the ID or name on the source.','បញ្ចូលលេខ ឬឈ្មោះតាមប្រភព។'));
+   const sex=g.HRAFireData.sex(d.querySelector('[data-sign-sex]').value)||emp?.sex||'';
+   asset.rows[i]={...row,emp:id,name:emp?.name||p.name,position:emp?.position||p.position,dept:emp?.dept||row.dept||'',sex,
+    linked:!!emp,signed:d.querySelector('[data-sign]').checked,verified:true};
    await saveEvidence([asset]);await showEmployee(asset.rows[i]);
-   st.textContent=L('已連結員工資料。','Employee linked.','បានភ្ជាប់ទិន្នន័យបុគ្គលិក។');
+   st.textContent=emp?L('已儲存並連結員工資料。','Saved and linked to PSJHR.','បានរក្សាទុក និងភ្ជាប់ PSJHR។'):
+    L('已儲存原表資料，尚未連結 PSJHR。','Source entry saved. PSJHR link is pending.','បានរក្សាទុកទិន្នន័យប្រភព។');
   }catch(e){st.textContent=msg(e);}finally{b.disabled=false;}
  };
 }
 async function evidenceCard(date,type){
  const items=(await readEvidence().catch(()=>[])).filter(a=>a.date===date&&a.type===type);
  const d=widget(date+' · '+labelKind(type),items.length?'<div data-files></div>':'<p>'+esc(L('此裝置還沒有這次演習的附件。','This device has no attachments for this drill yet.','ឧបករណ៍នេះមិនមានឯកសារភ្ជាប់ទេ។'))+'</p>'+button(L('智慧匯入','Smart import','នាំចូលឆ្លាតវៃ'),'data-import',true));
- const importer=d.querySelector('[data-import]');if(importer){importer.onclick=openImport;return;}
+ const importer=d.querySelector('[data-import]');if(importer){
+  importer.onclick=()=>openImport(date);
+  if(type==='roster'){
+   const b=D.createElement('button');b.type='button';b.className='btn';b.textContent=L('查同日出勤','Check same-day attendance','មើលវត្តមានថ្ងៃដូចគ្នា');
+   b.onclick=()=>attendanceCard(date);importer.after(b);
+  }
+  return;
+ }
  const host=d.querySelector('[data-files]');
  if(type==='photo'||type==='reference'){
   host.className='fire-gallery';host.innerHTML=items.map((a,i)=>{
@@ -856,9 +1020,9 @@ async function evidenceCard(date,type){
    if(q&&selected.length)detail.open=true;
    if(!detail.open&&!q)return;
    detail.querySelector('[data-table]').innerHTML=selected.length?'<div class="fire-scroll"><table data-keynote="off"><thead><tr>'+
-    ['#',L('工號','Employee ID','លេខបុគ្គលិក'),L('簽名','Signature','ហត្ថលេខា'),L('員工資料','Employee','បុគ្គលិក')].map(t=>'<th>'+esc(t)+'</th>').join('')+
-    '</tr></thead><tbody>'+selected.map(([r,j])=>'<tr><td>'+r.i+'</td><td>'+esc(r.emp||r.candidate||'—')+'</td><td>'+esc(r.signed?L('有簽名','Signed','មានហត្ថលេខា'):r.signatureHint&&!r.verified?L('待核對','To verify','ត្រូវពិនិត្យ'):'—')+'</td><td>'+
-    button(r.verified?(r.name||r.emp):L('核對','Verify','ផ្ទៀងផ្ទាត់'),'data-row="'+j+'"',r.verified)+'</td></tr>').join('')+'</tbody></table></div>':'<p>'+esc(L('可用智慧匯入或人工核對。','Use smart import or review the source.','ប្រើការនាំចូលឬពិនិត្យប្រភព។'))+'</p>';
+    ['#',L('工號','Employee ID','លេខបុគ្គលិក'),L('簽名','Signature','ហត្ថលេខា'),L('性別','Sex','ភេទ'),L('員工資料','Employee','បុគ្គលិក')].map(t=>'<th>'+esc(t)+'</th>').join('')+
+    '</tr></thead><tbody>'+selected.map(([r,j])=>'<tr><td>'+r.i+'</td><td>'+esc(r.emp||r.candidate||'—')+'</td><td>'+esc(r.signed?L('有簽名','Signed','មានហត្ថលេខា'):r.signatureHint&&!r.verified?L('待核對','To verify','ត្រូវពិនិត្យ'):'—')+'</td><td>'+esc(g.HRAFireData.sex(r.sex)||'—')+'</td><td>'+
+    button(r.name||r.emp||L('核對','Verify','ផ្ទៀងផ្ទាត់'),'data-row="'+j+'"',r.verified)+'</td></tr>').join('')+'</tbody></table></div>':'<p>'+esc(L('可用智慧匯入或人工核對。','Use smart import or review the source.','ប្រើការនាំចូលឬពិនិត្យប្រភព។'))+'</p>';
   });
  }
  const find=host.querySelector('[data-find]');
@@ -879,32 +1043,144 @@ async function evidenceCard(date,type){
   rowCard(a,b.hasAttribute('data-add-row')?a.rows.length-1:+b.dataset.row,()=>evidenceCard(date,type));
  };
 }
+function signatureCounts(items){
+ const signed=new Map();
+ let n=0;
+ for(const asset of items)for(const r of asset.rows||[]){
+  if(!r.verified||!r.signed)continue;
+  const key=idValue(r.emp||r.candidate)||'unmatched-'+(++n);
+  signed.set(key,g.HRAFireData.sex(r.sex)||signed.get(key)||'');
+ }
+ const m=[...signed.values()].filter(x=>x==='M').length,f=[...signed.values()].filter(x=>x==='F').length;
+ return {total:signed.size,m,f,unknown:signed.size-m-f};
+}
+function attendanceSummary(title,t,counts,source,scope){
+ const metric=(label,value)=>'<span>'+esc(label)+' <b>'+esc(value??'—')+'</b></span>';
+ const genderKnown=counts.m!=null&&counts.f!=null;
+ return '<article class="fire-record"><b>'+esc(title)+'</b><div class="fire-actions">'+
+  metric(L('人數','Total','ចំនួន'),t)+metric(L('男','Male','ប្រុស'),counts.m)+metric(L('女','Female','ស្រី'),counts.f)+
+  (counts.unknown>0?metric(L('性別待核對','Sex unknown','ភេទមិនទាន់ផ្ទៀងផ្ទាត់'),counts.unknown):'')+
+  (counts.unlinked>0?metric(L('未連結工號','Unlinked IDs','លេខមិនទាន់ភ្ជាប់'),counts.unlinked):'')+
+  (genderKnown&&counts.m+counts.f>0?metric(L('男／女','Male / female','ប្រុស / ស្រី'),
+    (100*counts.m/(counts.m+counts.f)).toFixed(1)+'% / '+(100*counts.f/(counts.m+counts.f)).toFixed(1)+'%'):'')+
+  '</div>'+(scope?'<small>'+esc(scope)+'</small>':'')+
+  (source&&/^https:\/\/(?:docs|drive)\.google\.com\//.test(source)?'<a href="'+esc(source)+'" target="_blank" rel="noopener">'+esc(L('查看來源','Open source','មើលប្រភព'))+' ↗</a>':'')+'</article>';
+}
+function attendanceImport(file){
+ return file.text().then(async raw=>{
+  const data=JSON.parse(raw);
+  if(data.format!=='vrt-audit-attendance-v1'||!Array.isArray(data.days))throw Error(L('請選驗廠出勤對照 JSON。','Select an audit attendance JSON.','សូមជ្រើស JSON វត្តមាន។'));
+  const items=[];
+  for(const d of data.days){
+   if(!validDate(d.date))throw Error('Invalid attendance date');
+   const norm=(a,detail)=>{
+    if(!a)return null;
+    const count=k=>Number.isInteger(a[k])&&a[k]>=0?a[k]:null;
+    const row={m:count('m'),f:count('f'),present:count('present'),scope:words(a.scope).slice(0,240),source:words(a.source)};
+    if(row.present==null)throw Error('Missing attendance total for '+d.date);
+    if(detail){
+     row.unknown=count('unknown');row.unlinked=count('unlinked');
+     if(row.m==null||row.f==null||row.unknown==null||row.m+row.f+row.unknown!==row.present)throw Error('Attendance totals do not balance for '+d.date);
+    if(Array.isArray(a.persons)){
+     row.persons=a.persons.map(p=>({id:idValue(p.id).slice(0,32),name:words(p.name).slice(0,120),dept:words(p.dept).slice(0,120),sex:g.HRAFireData.sex(p.sex)}));
+     const ids=new Set(row.persons.map(p=>p.id));
+     if(!row.persons.every(p=>p.id)||ids.size!==row.present||ids.size!==row.persons.length||
+        row.persons.filter(p=>p.sex==='M').length!==row.m||row.persons.filter(p=>p.sex==='F').length!==row.f)
+      throw Error('Attendance list does not match totals for '+d.date);
+    }
+    }
+    return row;
+   };
+   const report=norm(d.report,false),counted=norm(d.counted,true);
+   if(report||counted)items.push({id:'attendance|'+d.date,type:'attendance',date:d.date,report,counted});
+  }
+  if(!items.length)throw Error(L('檔案沒有可匯入的日期。','No attendance dates found.','រកមិនឃើញកាលបរិច្ឆេទ។'));
+  await saveEvidence(items);
+  return items;
+ });
+}
+function attendanceCard(date=A.today()){
+ const d=widget(L('驗廠日出勤對照','Audit-day attendance cross-check','ផ្ទៀងផ្ទាត់វត្តមានថ្ងៃសវនកម្ម'),
+  '<div class="fire-actions"><label class="fire-inline">'+esc(L('選日期','Select date','ជ្រើសកាលបរិច្ឆេទ'))+' <input data-audit-date type="date" value="'+esc(date)+'"></label>'+
+  button(L('匯入出勤對照 JSON','Import attendance JSON','នាំចូល JSON វត្តមាន'),'data-att-import')+
+  '<input type="file" data-att-file accept=".json" hidden></div><p data-att-status role="status"></p><div class="fire-att-grid" data-att-grid></div>');
+ const picker=d.querySelector('[data-audit-date]'),status=d.querySelector('[data-att-status]'),output=d.querySelector('[data-att-grid]');
+ let sequence=0;
+ async function paint(){
+  const date=picker.value,index=++sequence;
+  if(!validDate(date))return;
+  status.textContent=L('正在讀取當日資料…','Loading that day…','កំពុងអានទិន្នន័យ…');
+  output.replaceChildren();
+  try{
+   const [details,evidence]=await Promise.all([g.HRAFireData.attendance(date),readEvidence()]);
+   if(!d.open||index!==sequence)return;
+   const local=evidence.find(e=>e.type==='attendance'&&e.date===date)||{};
+   const counted=details.counted||local.counted,report=details.report||local.report,signed=signatureCounts(evidence.filter(e=>e.type==='roster'&&e.date===date));
+   const drill=A.live('drill').find(r=>r.date===date&&!r.planned&&r.site!=='house');
+   const drillTotal=drill?.total??(drill&&[drill.prod,drill.cut,drill.wh,drill.office,drill.admin].some(x=>x!=null)?['prod','cut','wh','office','admin'].reduce((t,k)=>t+(Number(drill[k])||0),0):null);
+   let view='';
+   if(drillTotal!=null)view+=attendanceSummary(L('演習報告人數','Drill report total','ចំនួនក្នុងរបាយការណ៍សមយុទ្ធ'),drillTotal,drill,drill.url);
+   if(signed.total)view+=attendanceSummary(L('已核對的演習簽到','Verified drill sign-ins','វត្តមានសមយុទ្ធដែលបានផ្ទៀងផ្ទាត់'),signed.total,signed);
+   if(counted)view+=attendanceSummary(L('PSJHR 當日打卡人數','PSJHR clocked-in personnel','បុគ្គលិកដែលបានស្កេនក្នុង PSJHR'),counted.present,counted,counted.source,
+    counted.scope||L('依工號去重，性別取有資料的員工。','Deduplicated by employee ID. Sex is shown when documented.','រាប់ម្តងតាមលេខបុគ្គលិក។'));
+   else if(details.psjSummary)view+=attendanceSummary(L('PSJHR 出勤摘要','PSJHR attendance summary','សង្ខេបវត្តមាន PSJHR'),details.psjSummary.present,{});
+   if(report){
+    view+=attendanceSummary(L('HRA 日報在職男女數','HRA report headcount by sex','ចំនួនបុគ្គលិកតាមភេទក្នុង HRA'),report.m!=null&&report.f!=null?report.m+report.f:null,report,report.source,report.scope);
+    view+=attendanceSummary(L('HRA 日報實到人數','HRA report attendance','វត្តមានក្នុងរបាយការណ៍ HRA'),report.present,{},report.source,report.scope);
+   }
+   if(counted&&report?.present!=null&&counted.present!==report.present)view+='<p class="fire-note">'+esc(L('兩份出勤來源相差','Difference between attendance sources','ភាពខុសគ្នានៃប្រភពវត្តមាន')+' '+Math.abs(counted.present-report.present)+' · '+L('請依原始來源核對。','Check the original reports.','សូមផ្ទៀងផ្ទាត់ប្រភពដើម។'))+'</p>';
+   if(counted?.persons?.length)view+='<details><summary>'+esc(L('當日打卡人員名單','Daily clocked-in personnel','បញ្ជីបុគ្គលិកដែលបានស្កេន'))+'</summary><div data-clocked-list></div></details>';
+   output.innerHTML=view;
+   const list=output.querySelector('[data-clocked-list]');
+   if(list)list.parentElement.addEventListener('toggle',()=>{
+    if(list.firstChild)return;
+    list.innerHTML='<div class="fire-scroll"><table data-keynote="off"><thead><tr>'+[
+     L('工號','ID','លេខ'),L('姓名','Name','ឈ្មោះ'),L('部門','Dept','ផ្នែក'),L('性別','Sex','ភេទ')].map(x=>'<th>'+esc(x)+'</th>').join('')+'</tr></thead><tbody>'+
+     counted.persons.map(p=>'<tr><td>'+esc(p.id||'—')+'</td><td>'+esc(p.name||'—')+'</td><td>'+esc(p.dept||'—')+'</td><td>'+esc(p.sex||'—')+'</td></tr>').join('')+'</tbody></table></div>';
+   },{once:true});
+   status.textContent=view?L('實到男女數以打卡或簽到逐筆核對。','Actual counts by sex come from clock records or verified sign-ins.','ចំនួនតាមភេទផ្អែកលើការស្កេន ឬវត្តមានដែលបានផ្ទៀងផ្ទាត់។'):
+    L('本機找不到這一天的資料。可同步 PSJHR／HRA 出勤或匯入對照檔。','No data for this date on this device. Sync attendance or import a cross-check file.','មិនមានទិន្នន័យសម្រាប់ថ្ងៃនេះ។');
+  }catch(e){status.textContent=msg(e);}
+ }
+ picker.onchange=paint;
+ const input=d.querySelector('[data-att-file]');
+ d.querySelector('[data-att-import]').onclick=()=>input.click();
+ input.onchange=async()=>{
+  if(!input.files[0])return;
+  try{const days=await attendanceImport(input.files[0]);picker.value=days.some(x=>x.date===picker.value)?picker.value:days[0].date;A.render();await paint();}
+  catch(e){status.textContent=msg(e);}
+  finally{input.value='';}
+ };
+ paint();
+}
 function render(host,api){
  if(!host)return; A=api;
  const drills=A.live('drill').filter(r=>!r.planned&&inPeriod(r.date)).sort(byDate);
  const plans=A.live('drill_plan').filter(r=>inPeriod(r.date)).sort(byDate);
  const options=Array.from({length:12},(_,i)=>String(i+1).padStart(2,'0'));
  host.innerHTML='<div class="panel"><div class="panel-head"><h2>'+esc(L('計劃／申請與演習佐證','Plans, requests & drill evidence','ផែនការ សំណើ និងភស្តុតាង'))+'</h2>'+
-  '<div class="fire-actions">'+button(L('新增計劃','New plan','បង្កើតផែនការ'),'data-plan-new',true)+button(L('消防演習人員','Fire drill personnel','បុគ្គលិកសមយុទ្ធ'),'data-people')+button(L('智慧匯入','Smart import','នាំចូលឆ្លាតវៃ'),'data-import')+
+  '<div class="fire-actions">'+button(L('新增計劃','New plan','បង្កើតផែនការ'),'data-plan-new',true)+button(L('消防演習人員','Fire drill personnel','បុគ្គលិកសមយុទ្ធ'),'data-people')+button(L('驗廠日出勤','Audit-day attendance','វត្តមានថ្ងៃសវនកម្ម'),'data-attendance')+button(L('智慧匯入','Smart import','នាំចូលឆ្លាតវៃ'),'data-import')+
   '<label class="fire-inline">'+esc(L('月份','Month','ខែ'))+' <select data-month><option value="">'+esc(L('全部月份','All months','គ្រប់ខែ'))+'</option>'+
   options.map(m=>'<option value="'+m+'" '+(m===month.slice(-2)?'selected':'')+'>'+m+'</option>').join('')+'</select></label></div></div>'+
   '<div class="panel-body"><div class="fire-card-grid">'+plans.map(p=>button(p.date+' · '+p.title+' · '+reviewState(p),'data-plan="'+esc(p._k)+'"')).join('')+'</div><div data-evidence-list></div></div></div>';
  host.querySelector('[data-plan-new]').onclick=newOnlinePlan;
  host.querySelector('[data-people]').onclick=()=>editPeople();
  host.querySelector('[data-import]').onclick=openImport;
+ host.querySelector('[data-attendance]').onclick=()=>attendanceCard();
  host.querySelector('[data-month]').onchange=event=>{month=event.target.value;A.render();};
  host.querySelectorAll('[data-plan]').forEach(b=>b.onclick=()=>planCard(b.dataset.plan));
  const output=host.querySelector('[data-evidence-list]');
  readEvidence().then(items=>{
   if(!output.isConnected)return;
-  const days=new Set([...drills.filter(r=>r.date==='2026-06-12').map(r=>r.date),...items.filter(e=>e.type!=='source'&&inPeriod(e.date)).map(e=>e.date)]);
+  const days=new Set([...drills.map(r=>r.date),...items.filter(e=>e.type!=='source'&&inPeriod(e.date)).map(e=>e.date)]);
   const dated=[...days].sort().reverse();
   output.innerHTML=dated.length?'<div class="fire-card-grid">'+dated.map(date=>{
    const data=items.filter(e=>e.date===date);
-   return '<article class="fire-record"><b>'+esc(date)+'</b><div class="fire-actions">'+['photo','roster',...(data.some(x=>x.type==='reference')?['reference']:[])].map(type=>button(labelKind(type)+' · '+data.filter(a=>a.type===type).length,'data-evidence="'+type+'" data-day="'+esc(date)+'"')).join('')+'</div></article>';
+   return '<article class="fire-record"><b>'+esc(date)+'</b><div class="fire-actions">'+['photo','roster',...(data.some(x=>x.type==='reference')?['reference']:[])].map(type=>button(labelKind(type)+' · '+data.filter(a=>a.type===type).length,'data-evidence="'+type+'" data-day="'+esc(date)+'"')).join('')+
+   button(L('當日人數與男女','Daily totals and sex','ចំនួន និងភេទប្រចាំថ្ងៃ'),'data-evidence="attendance" data-day="'+esc(date)+'"')+'</div></article>';
   }).join('')+'</div>':'';
-  output.querySelectorAll('[data-evidence]').forEach(b=>b.onclick=()=>evidenceCard(b.dataset.day,b.dataset.evidence));
+  output.querySelectorAll('[data-evidence]').forEach(b=>b.onclick=()=>b.dataset.evidence==='attendance'?attendanceCard(b.dataset.day):evidenceCard(b.dataset.day,b.dataset.evidence));
  }).catch(e=>{output.textContent=msg(e);});
 }
-g.HRAFireDrill={render,importPowerPoint,importWord,inMonth:date=>!month||ym(date).slice(5)===month.slice(-2)};
+g.HRAFireDrill={render,attendanceCard,importPowerPoint,importWord,inMonth:date=>!month||ym(date).slice(5)===month.slice(-2)};
 })(window);
