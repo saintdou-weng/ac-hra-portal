@@ -12,9 +12,10 @@
 <script type="text/x-ac-after-storage" src="shared/hra-auto-sync.js?v=49"></script>
 <title>AC HRA Safety &amp; Employee Relations</title>
 <script src="shared/xlsx.full.min.js"></script>
-<link rel="stylesheet" href="shared/fire-drill-workflow.css?v=20261208.1">
+<link rel="stylesheet" href="shared/fire-drill-workflow.css?v=20261208.4">
 <script src="shared/psj-emp.js?v=20261125"></script>
-<script src="shared/fire-drill-workflow.js?v=20261208.1"></script>
+<script src="shared/fire-drill-pptx.js?v=20261208.4"></script>
+<script src="shared/fire-drill-workflow.js?v=20261208.4"></script>
 <!--
   AC HRA 職安衛／員工關係 ac_hra_safety_v1.html（2026-11-24，Paul）
   Paul：工傷記錄、急救人員名冊、各類委員會、離職面談要放進 HRA Portal；消防演習放在合適的地方（→ 放這裡，和急救員、安衛委員會、工傷同一組；
@@ -104,7 +105,7 @@ html.embed .top,html.embed .tab-wrap,html.embed #fx-homebar,html.embed #fx-home{
     <button class="top-btn" onclick="openTg()"><span>📣</span><b data-t="tg">摘要</b></button>
     <button class="top-btn" onclick="exportXlsx()"><span>⇩</span><b>Excel</b></button>
     <button class="top-btn" onclick="document.getElementById('impFile').click()"><span>⇧</span><b data-t="imp">匯入</b></button>
-    <input type="file" id="impFile" accept=".xlsx,.xls,.csv,.json" hidden onchange="importFile(this.files[0]);this.value=''">
+    <input type="file" id="impFile" accept=".xlsx,.xls,.csv,.json,.pptx,.doc,.docx" hidden onchange="importFile(this.files[0]);this.value=''">
     <span class="cloud-st" id="cloudSt">●</span>
   </div>
 </div></header>
@@ -466,7 +467,7 @@ function openAdd(){({drill:editDrill,injury:editInjury,aider:editAider,committee
 /* ── 匯出／匯入 ── */
 const XCOLS={drill:['date','site','prod','cut','wh','office','admin','m','f','total','time','evac','police','helpers','planned','src','url','note'],injury:['date','time','empId','name','area','type','descZh','descEn','descKm','hospital','witness','leaveDays','nssf','returnDate','action','status','src'],aider:['name','empId','pos','dept','area','role','cert','certBy','expiry','src','url','note'],committee:['type','name','since','freq','chair','members','docs','url','duty'],meeting:['cm','date','time','attendees','topic','concern','decision','planned','src','url','note'],exit:['date','empId','name','dept','position','joinDate','lastDay','interviewer','reasons','other','suggestion','mgmt','rehire']};
 function exportXlsx(){if(!window.XLSX){toast('XLSX ✗');return}const wb=XLSX.utils.book_new();Object.keys(XCOLS).forEach(k=>{const rows=live(k).map(r=>{const o={_k:r._k};XCOLS[k].forEach(c=>{let v=r[c];if(Array.isArray(v))v=c==='members'?v.map(m=>m.join(' | ')).join('\n'):v.join(',');o[c]=v==null?'':v});return o});XLSX.utils.book_append_sheet(wb,XLSX.utils.json_to_sheet(rows.length?rows:[{_k:''}]),k)});XLSX.writeFile(wb,'VRT_Safety_ER_'+today()+'.xlsx')}
-async function importFile(f){if(!f)return;try{let add=0;if(/\.json$/i.test(f.name)){const d=JSON.parse(await f.text());(d.recs||d).forEach(r=>{if(r&&r._k&&r._kind){put(r);add++}})}
+async function importFile(f){if(!f)return;try{if(/\.(?:pptx|docx?)$/i.test(f.name)&&EMBED!=='exit'&&window.HRAFireDrill){if(TAB!=='drill')go('drill');await (/\.pptx$/i.test(f.name)?HRAFireDrill.importPowerPoint(f):HRAFireDrill.importWord(f));return}let add=0;if(/\.json$/i.test(f.name)){const d=JSON.parse(await f.text());(d.recs||d).forEach(r=>{if(r&&r._k&&r._kind){put(r);add++}})}
  else{const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:true});wb.SheetNames.forEach(sn=>{const k=Object.keys(XCOLS).find(x=>sn.toLowerCase().startsWith(x));if(!k)return;XLSX.utils.sheet_to_json(wb.Sheets[sn],{defval:''}).forEach(row=>{const o={_kind:k,_k:row._k||(k[0].toUpperCase()+'|'+uid(''))};XCOLS[k].forEach(c=>{let v=row[c];if(v instanceof Date)v=v.toISOString().slice(0,10);if(c==='reasons')v=String(v||'').split(/[,\s]+/).filter(Boolean);if(c==='members')v=String(v||'').split('\n').filter(Boolean).map(s=>s.split('|').map(z=>z.trim()));if(v!==''&&v!=null)o[c]=v});const cur=DB.recs.find(x=>x._k===o._k);put(Object.assign({},cur||{},o));add++})})}
  renderAll();toast('✅ '+L('匯入','Imported','បាននាំចូល')+' '+add)}catch(e){toast('❌ '+(e.message||e),4000)}}
 
