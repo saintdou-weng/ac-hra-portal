@@ -151,63 +151,254 @@ const TASKS=[
 const TIME=text=>[...String(text||'').matchAll(/\b([01]?\d|2[0-3])[:：]([0-5]\d)\b/g)].map(m=>m[1].padStart(2,'0')+':'+m[2]);
 const DEFAULT_TASKS=()=>TASKS.map(([section],i)=>({section,i,people:'',note:'',time:''}));
 const peopleText=(v)=>words(v).replace(/\s*\n\s*/g,' ');
-function taskLabel(task){return TASKS[task.i]?L(...TASKS[task.i].slice(1,4)):task.label;}
+function taskLabel(task){return task.label||(TASKS[task.i]?L(...TASKS[task.i].slice(1,4)):'');}
 function history(){return A.live('drill_people').slice().sort((a,b)=>String(b.createdAt||b.updatedAt).localeCompare(String(a.createdAt||a.updatedAt))||b._k.localeCompare(a._k));}
 function activePeople(){return history()[0];}
 function taskFields(tasks){return tasks.map(({time,...row})=>row);}
-function settingsFrom(draft){return {tasks:taskFields(draft.tasks),participants:draft.participants||'',site:draft.site||'',exits:draft.exits||'',sourceName:draft.sourceName||''};}
+function memberLabel(member){
+ return [member.id,member.name].filter(Boolean).join(' · ');
+}
+function sourceAssignments(value){
+ const split=text=>text.split(/[,;；、\n](?![^()]*\))/).map(words).filter(Boolean);
+ return split(value||'').flatMap(text=>{
+  const special=text.match(/^Security\s*\((Building [^:]+):\s*(.+),\s*(Building [^:]+):\s*(.+)\)$/i);
+  if(special)return [[special[2],special[1]],[special[4],special[3]]];
+  const match=text.match(/^(.+?)\s*\(([^()]+)\)$/)||text.match(/^(.+?)\s+for\s+(Admin|Production)$/i);
+  return [[words(match?.[1]||text).replace(/^(?:Mr|Ms|Mrs)\.\s*/i,''),words(match?.[2])]];
+ });
+}
+function rosterData(r={},fallback=DEFAULT_TASKS()){
+ const members=(r.members||[]).map(p=>({...p})),tasks=r.tasks||fallback;
+ const list=tasks.map((row,index)=>{
+  const task={...row,key:row.key||'task-'+index,location:row.location||''};
+  if(Array.isArray(task.assignments)){task.assignments=task.assignments.map(a=>({...a}));return task;}
+  task.assignments=sourceAssignments(task.people).map(([value,point])=>{
+   const id=/^\d+$/.test(value)?value:'';
+   const name=id?'':value;
+   let member=members.find(p=>id?p.id===id:p.name?.toLowerCase()===name.toLowerCase());
+   if(!member){member={key:'source-'+value.toLowerCase(),id,name};members.push(member);}
+   return {member:member.key,point};
+  });
+  return task;
+ });
+ return {members,tasks:list};
+}
+function assignmentText(task,members){
+ if(!Array.isArray(task.assignments))return task.people||'';
+ return task.assignments.flatMap(a=>{
+  const p=members.find(m=>m.key===a.member);
+  return p?[memberLabel(p)+(a.point?' ('+a.point+')':'')]:[];
+ }).join('、');
+}
+function snapshotTasks(tasks,members){
+ return tasks.map(t=>({...t,people:assignmentText(t,members)}));
+}
+function settingsFrom(draft){
+ const {tasks,members}=rosterData(draft);
+ return {members,tasks:snapshotTasks(taskFields(tasks),members),participants:draft.participants||'',site:draft.site||'',exits:draft.exits||'',sourceName:draft.sourceName||''};
+}
+function assignmentPicker(task,members){
+ if(!members.length)return '<p class="fire-note">'+esc(L('請先到人員名單新增姓名或工號。','Add names or IDs to the personnel list first.','សូមបន្ថែមឈ្មោះ ឬលេខបុគ្គលិកជាមុន។'))+'</p>';
+ const assigned=new Map(task.assignments.map(a=>[a.member,a.point]));
+ return '<div class="fire-person-options"><label>'+esc(L('搜尋姓名或工號','Search names or IDs','ស្វែងរកឈ្មោះ ឬលេខ'))+
+  '<input type="search" data-find-member></label>'+members.map(member=>
+  '<div class="fire-option" data-person-option data-member="'+esc(member.key)+'" data-search="'+esc(memberLabel(member).toLowerCase())+'">'+
+   '<label class="fire-select-person"><input type="checkbox" data-pick-member '+(assigned.has(member.key)?'checked':'')+'> '+esc(memberLabel(member))+'</label>'+
+   '<label class="fire-assigned-point" '+(assigned.has(member.key)?'':'hidden')+'>'+esc(L('負責位置／分工','Assigned point or role','ទីតាំង ឬតួនាទី'))+
+   '<input data-person-point value="'+esc(assigned.get(member.key)||'')+'"></label></div>').join('')+'</div>';
+}
+function bindAssignmentPicker(host,update){
+ const rows=[...host.querySelectorAll('[data-person-option]')],filter=host.querySelector('[data-find-member]');
+ if(!filter)return;
+ function apply(){
+  update(rows.filter(row=>row.querySelector('[data-pick-member]').checked).map(row=>({member:row.dataset.member,point:words(row.querySelector('[data-person-point]').value)})));
+ }
+ filter.oninput=()=>{const q=words(filter.value).toLowerCase();for(const row of rows)row.hidden=!row.dataset.search.includes(q);};
+ rows.forEach(row=>{
+  const check=row.querySelector('[data-pick-member]'),point=row.querySelector('.fire-assigned-point');
+  check.onchange=()=>{point.hidden=!check.checked;apply();};
+  point.querySelector('input').oninput=apply;
+ });
+}
+function taskGroups(tasks,render){
+ return tasks.map((t,i)=>(tasks[i-1]?.section!==t.section?'<h3 class="fire-section">'+esc(sectionLabel(t.section))+'</h3>':'')+render(t,i)).join('');
+}
 function editPeople(seed){
- const records=history(),current=records[0],r=seed||current||{},tasks=r.tasks?.length?r.tasks:DEFAULT_TASKS();
- const d=widget(L('消防演習人員與分工','Fire drill roster and assignments','បញ្ជីបុគ្គលិក និងតួនាទី'),'<form><div class="fire-actions">'+
-  button(L('從 Word 帶入人員','Import roster from Word','នាំចូលបញ្ជីពី Word'),'data-roster-import')+
-  '<input type="file" data-roster-file accept=".doc,.docx" hidden></div>'+
-  '<p class="fire-note">'+esc(L('依工作填工號、姓名或班組，可填多人。儲存後的新計劃會採用這版，舊計劃仍顯示當時的人員。','Enter employee IDs, names or teams by task. New plans use the latest version. Past plans keep their original assignments.','បញ្ចូលលេខ ឈ្មោះ ឬក្រុមតាមការងារ។ ផែនការចាស់រក្សាការចាត់តាំងដើម។'))+'</p>'+
-  '<div class="fire-fields">'+['participants','site','exits'].map(k=>inputField(FIREFIELDS.find(f=>f[0]===k),r[k])).join('')+'</div>'+
-  taskEditor(tasks,false)+'<div class="fire-actions"><button type="submit" class="btn primary">'+esc(L('儲存人員設定','Save roster settings','រក្សាទុកបញ្ជី'))+'</button> <span data-status role="status"></span></div></form>'+
+ const records=history(),current=records[0],r=seed||current||{};
+ let {tasks,members}=rosterData(r),sourceName=r.sourceName||'',view='members';
+ const d=widget(L('消防演習人員與分工','Fire drill personnel and assignments','បុគ្គលិក និងតួនាទីសមយុទ្ធ'),
+  '<form class="fire-roster"><div class="fire-actions">'+button(L('人員名單','Personnel list','បញ្ជីបុគ្គលិក'),'data-view="members"')+
+  button(L('作業分工','Task assignments','ចាត់តាំងការងារ'),'data-view="tasks"')+button(L('從 Word 帶入','Import from Word','នាំចូលពី Word'),'data-roster-import')+
+  '<input type="file" data-roster-file accept=".doc,.docx" hidden></div><div data-roster-pane></div>'+
+  '<details><summary>'+esc(L('計劃預設資料','Plan defaults','ព័ត៌មានផែនការលំនាំដើម'))+'</summary><div class="fire-fields">'+
+  ['participants','site','exits'].map(k=>inputField(FIREFIELDS.find(f=>f[0]===k),r[k])).join('')+'</div></details>'+
   (records.length?'<details><summary>'+esc(L('歷史版本','Roster history','ប្រវត្តិបញ្ជី'))+' · '+records.length+'</summary>'+records.map((v,i)=>'<details><summary>'+esc(localStamp(v.createdAt||v.updatedAt)+(i===0?' · '+L('現用','Current','បច្ចុប្បន្ន'):''))+'</summary>'+
-   '<p>'+esc([v.sourceName,v.participants,v.site].filter(Boolean).join(' · '))+'</p>'+taskDetails(v.tasks)+'</details>').join('')+'</details>':''));
- const f=d.querySelector('form'),status=d.querySelector('[data-status]');
+   '<p>'+esc([v.sourceName,v.participants,v.site].filter(Boolean).join(' · '))+'</p>'+taskDetails(v.tasks)+'</details>').join('')+'</details>':'')+
+  '<div class="fire-roster-save fire-actions"><button class="btn primary" type="submit">'+esc(L('儲存人員與分工','Save personnel and assignments','រក្សាទុកបុគ្គលិក និងតួនាទី'))+'</button><span data-status role="status"></span></div></form>');
+ const form=d.querySelector('form'),pane=d.querySelector('[data-roster-pane]'),status=d.querySelector('[data-status]');
+ const input=(label,attr,value='')=>'<label>'+esc(label)+'<input '+attr+' value="'+esc(value)+'"></label>';
+ const idLabel=L('工號','Employee ID','លេខបុគ្គលិក'),nameLabel=L('姓名／班組','Name or team','ឈ្មោះ ឬក្រុម');
+ const memberInputs=(m={})=>input(idLabel,'data-member-id',m.id)+input(nameLabel,'data-member-name',m.name);
+ const value=(host,attribute)=>words(host.querySelector('['+attribute+']').value);
+ let openTask='';
+ let editingMember='';
+ function taskCard(task,i){
+  const selected=assignmentText(task,members),editor=openTask===task.key;
+  return '<article class="fire-record fire-duty" data-task="'+i+'"><div class="fire-task-title"><b>'+esc((i+1)+'. '+taskLabel(task))+'</b>'+
+   (task.location?'<small>'+esc(task.location)+'</small>':'')+'</div><p class="fire-duty-people">'+esc(selected||L('待指派','To assign','មិនទាន់ចាត់តាំង'))+'</p><div class="fire-actions">'+
+   button(L('指派人員','Assign people','ចាត់តាំងបុគ្គលិក'),'data-toggle-task aria-expanded="'+editor+'"')+
+   button(L('編輯作業','Edit task','កែការងារ'),'data-edit-task')+
+   (tasks[i-1]?.section===task.section?button('↑','data-move="-1" aria-label="'+esc(L('上移','Move up','ផ្លាស់ទីឡើង'))+'"'):'')+
+   (tasks[i+1]?.section===task.section?button('↓','data-move="1" aria-label="'+esc(L('下移','Move down','ផ្លាស់ទីចុះ'))+'"'):'')+
+   '</div>'+(editor?'<div class="fire-assignment-edit">'+assignmentPicker(task,members)+'</div>':'')+'</article>';
+ }
+ function paint(){
+  for(const tab of d.querySelectorAll('[data-view]')){const selected=tab.dataset.view===view;tab.classList.toggle('primary',selected);tab.setAttribute('aria-pressed',selected);}
+  if(view==='members'){
+   pane.innerHTML='<div class="fire-fields fire-add-person">'+memberInputs()+button(L('新增人員','Add person','បន្ថែមបុគ្គលិក'),'data-add-person')+'</div>'+
+    '<div class="fire-person-list">'+members.map((m,i)=>'<article class="fire-record" data-member-index="'+i+'"><b>'+esc(memberLabel(m))+'</b>'+
+      (editingMember===m.key?'<div class="fire-fields">'+memberInputs(m)+'</div>':'')+
+      '<div class="fire-actions">'+(editingMember===m.key?
+       button(L('套用','Apply','អនុវត្ត'),'data-apply-person',true)+button(L('取消','Cancel','បោះបង់'),'data-cancel-person'):
+       button(L('編輯','Edit','កែ'),'data-edit-person')+
+       button(L('移除','Remove','ដកចេញ'),'data-remove-person'))+'</div></article>').join('')+'</div>';
+  }else{
+   pane.innerHTML='<div class="fire-actions fire-task-tools">'+button(L('新增作業','Add task','បន្ថែមការងារ'),'data-add-task')+'</div>'+
+    taskGroups(tasks,taskCard);
+   const box=pane.querySelector('.fire-assignment-edit');
+   if(box)bindAssignmentPicker(box,a=>{
+    const card=box.closest('[data-task]'),t=tasks[+card.dataset.task];t.assignments=a;
+    card.querySelector('.fire-duty-people').textContent=assignmentText(t,members)||L('待指派','To assign','មិនទាន់ចាត់តាំង');
+   });
+  }
+ }
+ function saveMember(host,target){
+  const id=value(host,'data-member-id'),name=value(host,'data-member-name');
+  if(!name&&!id){status.textContent=L('請輸入姓名或工號。','Enter a name or ID.','សូមបញ្ចូលឈ្មោះ ឬលេខ។');return;}
+  if(members.some(m=>m!==target&&(id?id===m.id:!m.id&&name.toLowerCase()===m.name?.toLowerCase()))){
+   status.textContent=L('名單已有這位人員。','This person is already listed.','បុគ្គលិកនេះមានក្នុងបញ្ជីរួចហើយ។');return;
+  }
+  if(target)Object.assign(target,{id,name});else members.push({key:crypto.randomUUID(),id,name});
+  status.textContent='';editingMember='';paint();
+ }
+ function taskSettings(task,index){
+  const isNew=!task;
+  const box=D.createElement('div');box.className='fire-task-settings';
+  box.innerHTML='<div class="fire-fields">'+input(L('作業名稱','Task name','ឈ្មោះការងារ'),'data-task-label',task?taskLabel(task):'')+
+   '<label>'+esc(L('段落','Section','ផ្នែក'))+'<select data-section>'+SECTIONS.map(([key,...labels])=>'<option value="'+key+'" '+(key===task?.section?'selected':'')+'>'+esc(L(...labels))+'</option>').join('')+'</select></label>'+
+   input(L('作業地點','Task location','ទីតាំងការងារ'),'data-task-location',task?.location)+
+   input(L('補充','Details','ព័ត៌មានបន្ថែម'),'data-task-note',task?.note)+'</div><div class="fire-actions">'+
+   button(L('套用','Apply','អនុវត្ត'),'data-apply-task',true)+button(L('取消','Cancel','បោះបង់'),'data-cancel-task')+
+   (isNew?'':button(L('移除作業','Remove task','ដកការងារ'),'data-remove-task'))+'</div>';
+  pane.querySelector('.fire-task-settings')?.remove();
+  (isNew?pane.querySelector('.fire-task-tools'):pane.querySelector('[data-task="'+index+'"]')).after(box);
+  box.querySelector('[data-task-label]').focus();
+  box.querySelector('[data-apply-task]').onclick=()=>{
+   const label=value(box,'data-task-label');
+   if(!label){status.textContent=L('請輸入作業名稱。','Enter a task name.','សូមបញ្ចូលឈ្មោះការងារ។');return;}
+   const section=value(box,'data-section'),next={...(task||{i:-1,key:crypto.randomUUID(),assignments:[]}),section,
+    location:value(box,'data-task-location'),note:value(box,'data-task-note')};
+   if(isNew||label!==taskLabel(task))next.label=label;
+   if(!isNew)tasks.splice(index,1);
+   const insert=isNew||section!==task.section?tasks.findLastIndex(t=>SECTIONS.findIndex(s=>s[0]===t.section)<=SECTIONS.findIndex(s=>s[0]===section))+1:index;
+   tasks.splice(insert,0,next);status.textContent='';paint();
+  };
+  box.querySelector('[data-cancel-task]').onclick=()=>box.remove();
+  if(!isNew)box.querySelector('[data-remove-task]').onclick=()=>{tasks.splice(index,1);paint();};
+ }
+ d.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;status.textContent='';paint();});
  d.querySelector('[data-roster-import]').onclick=()=>d.querySelector('[data-roster-file]').click();
  d.querySelector('[data-roster-file]').onchange=async e=>{
-  try{const file=e.target.files[0];if(!file)return;const draft=await readWord(file);if(!draft.tasks.some(t=>t.people))throw Error(L('文件內未找到對應工作與人員。','No matching assignments were found in this document.','រកមិនឃើញតួនាទី និងបុគ្គលិក។'));editPeople(settingsFrom(draft));}
-  catch(err){status.textContent=msg(err);}
+  const file=e.target.files[0];if(!file)return;
+  try{
+   const draft=await readWord(file);
+   if(!draft.tasks?.some(t=>t.people))throw Error(L('文件內未找到對應工作與人員。','No matching assignments were found in this document.','រកមិនឃើញតួនាទី និងបុគ្គលិក។'));
+   if(!d.open)return;
+   const data=rosterData({...draft,members});
+   tasks=data.tasks;members=data.members;sourceName=draft.sourceName;
+   for(const key of ['participants','site','exits'])form.elements.namedItem(key).value=draft[key]||'';
+   editingMember='';openTask='';view='members';status.textContent=L('已帶入 Word 人員和作業。','Personnel and tasks imported from Word.','បាននាំចូលបុគ្គលិក និងការងារពី Word។');paint();
+  }catch(err){status.textContent=msg(err);}
+  finally{e.target.value='';}
  };
- f.onsubmit=e=>{
+ pane.onclick=e=>{
+  const b=e.target.closest('button');if(!b)return;
+  const person=b.closest('[data-member-index]'),m=person?members[+person.dataset.memberIndex]:null;
+  if(b.hasAttribute('data-add-person'))saveMember(b.closest('.fire-add-person'));
+  if(b.hasAttribute('data-apply-person'))saveMember(person,m);
+  if(b.hasAttribute('data-edit-person')){editingMember=m.key;paint();}
+  if(b.hasAttribute('data-cancel-person')){editingMember='';paint();}
+  if(b.hasAttribute('data-remove-person')){
+   members=members.filter(p=>p!==m);
+   tasks.forEach(t=>{t.assignments=t.assignments.filter(a=>a.member!==m.key);});
+   paint();
+  }
+  const card=b.closest('[data-task]'),i=card?+card.dataset.task:-1,t=tasks[i];
+  if(b.hasAttribute('data-add-task'))taskSettings();
+  if(b.hasAttribute('data-edit-task'))taskSettings(t,i);
+  if(b.hasAttribute('data-toggle-task')){openTask=openTask===t.key?'':t.key;paint();}
+  if(b.hasAttribute('data-move')){
+   const to=i+Number(b.dataset.move);
+   if(tasks[to]?.section===t.section){[tasks[i],tasks[to]]=[tasks[to],tasks[i]];paint();}
+  }
+ };
+ form.onsubmit=e=>{
   e.preventDefault();
   if(activePeople()?._k!==current?._k){status.textContent=L('人員設定已有新版本，請重新開啟。','A newer roster exists. Reopen the roster.','មានបញ្ជីថ្មី។ សូមបើកឡើងវិញ។');return;}
-  const data=new FormData(f),v={...Object.fromEntries(['participants','site','exits'].map(k=>[k,words(data.get(k))])),tasks:taskFields(taskValues(tasks,data)),sourceName:r.sourceName||''};
-  if(current&&JSON.stringify(settingsFrom(v))===JSON.stringify(settingsFrom(current))){status.textContent=L('人員設定已是最新版。','Roster settings are current.','បញ្ជីនេះជាកំណែចុងក្រោយ។');return;}
+  const data=new FormData(form);
+  const v=settingsFrom({...Object.fromEntries(['participants','site','exits'].map(k=>[k,words(data.get(k))])),tasks,members,sourceName});
+  if(current&&JSON.stringify(v)===JSON.stringify(settingsFrom(current))){status.textContent=L('人員設定已是最新版。','Roster settings are current.','បញ្ជីនេះជាកំណែចុងក្រោយ។');return;}
   A.put({...v,_kind:'drill_people',_k:'FPE|'+crypto.randomUUID(),createdAt:new Date().toISOString()});
-  d.close();A.render();A.toast(L('已儲存人員設定','Roster settings saved','បានរក្សាទុកបញ្ជី'));
+  d.close();A.render();A.toast(L('已儲存人員與分工','Personnel and assignments saved','បានរក្សាទុកបុគ្គលិក និងតួនាទី'));
  };
+ paint();
 }
 function localStamp(value){
  const d=new Date(value);
  return Number.isFinite(+d)?new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeStyle:'short',timeZone:'Asia/Bangkok'}).format(d):'';
 }
 function sectionLabel(key){const s=SECTIONS.find(s=>s[0]===key);return s?L(...s.slice(1)):'';}
-function taskEditor(tasks,allowTime){
- return tasks.map((r,i)=>{
-  const prev=tasks[i-1];
-  return (prev?.section!==r.section?'<h3 class="fire-section">'+esc(sectionLabel(r.section))+'</h3>':'')+
-   '<fieldset class="fire-task"><legend>'+esc((i+1)+'. '+taskLabel(r))+'</legend>'+
-   (allowTime?'<label>'+esc(L('開始時間','Start time','ម៉ោងចាប់ផ្តើម'))+'<input type="time" name="task-time-'+i+'" value="'+esc(r.time||'')+'"></label>':'')+
-   '<label>'+esc(L('人員（工號、姓名或班組）','Assigned IDs, names or teams','លេខ ឈ្មោះ ឬក្រុម'))+
-   '<input name="task-people-'+i+'" value="'+esc(r.people||'')+'"></label>'+
-   '<label>'+esc(L('補充','Details','ព័ត៌មានបន្ថែម'))+'<input name="task-note-'+i+'" value="'+esc(r.note||'')+'"></label></fieldset>';
- }).join('');
+function taskCaption(task){
+ return [task.time,task.location,task.people,task.note].filter(Boolean).join(' · ');
 }
-function taskValues(tasks,data){return tasks.map((r,i)=>({...r,people:words(data.get('task-people-'+i)),note:words(data.get('task-note-'+i)),time:words(data.get('task-time-'+i))}));}
+function taskEditor(tasks,members){
+ return taskGroups(tasks,(task,i)=>{
+  const fields=[
+   ['time','開始時間','Start time','ម៉ោងចាប់ផ្តើម','time'],
+   ['location','作業地點','Task location','ទីតាំងការងារ','text'],
+   ['note','補充','Details','ព័ត៌មានបន្ថែម','text']
+  ];
+  return '<article class="fire-record fire-duty" data-plan-task="'+i+'"><b>'+esc((i+1)+'. '+taskLabel(task))+'</b>'+
+   '<p data-task-caption>'+esc(taskCaption(task)||L('待指派','To assign','មិនទាន់ចាត់តាំង'))+'</p><details data-plan-assign><summary>'+
+   esc(L('更換人員／地點／時間','Change people, place or time','ប្តូរបុគ្គលិក ទីតាំង ឬម៉ោង'))+'</summary><div class="fire-fields">'+
+   fields.map(([key,z,e,k,type])=>'<label>'+esc(L(z,e,k))+'<input data-plan-field="'+key+'" type="'+type+'" value="'+esc(task[key]||'')+'"></label>').join('')+'</div>'+
+   assignmentPicker(task,members)+'</details></article>';
+ });
+}
+function bindPlanTasks(host,tasks,members){
+ host.innerHTML=taskEditor(tasks,members);
+ host.querySelectorAll('[data-plan-task]').forEach(card=>{
+  const task=tasks[+card.dataset.planTask];
+  const update=()=>{
+   task.people=assignmentText(task,members);
+   card.querySelector('[data-task-caption]').textContent=taskCaption(task)||L('待指派','To assign','មិនទាន់ចាត់តាំង');
+  };
+  card.querySelectorAll('[data-plan-field]').forEach(field=>field.oninput=()=>{task[field.dataset.planField]=words(field.value);update();});
+  bindAssignmentPicker(card,assignments=>{task.assignments=assignments;update();});
+ });
+}
 function taskDetails(tasks=[]){
- return tasks.length?'<ol class="fire-task-details">'+tasks.map(r=>'<li><b>'+esc([r.time,taskLabel(r)].filter(Boolean).join(' · '))+'</b><br>'+esc([r.people,r.note].filter(Boolean).join(' · ')||L('待指派','To assign','មិនទាន់ចាត់តាំង'))+'</li>').join('')+'</ol>':'';
+ return taskGroups(tasks,(t,i)=>'<div class="fire-plan-line"><b>'+esc((i+1)+'. '+taskLabel(t))+'</b>'+
+  '<p>'+esc(taskCaption(t)||L('待指派','To assign','មិនទាន់ចាត់តាំង'))+'</p></div>');
 }
 function inputField([key,zh,en,km,type],raw){
  const label=esc(L(zh,en,km)),value=esc(raw||''),required=['title','date'].includes(key)?' required':'';
  return '<label'+(type==='area'?' class="fire-wide"':'')+'>'+label+(type==='area'?'<textarea rows="4" name="'+key+'">'+value+'</textarea>':'<input name="'+key+'" type="'+(type||'text')+'" value="'+value+'"'+required+'>')+'</label>';
 }
 function newOnlinePlan(){
- const r=activePeople();
- editPlan({date:A.today(),title:L('消防演習與疏散計劃','Fire drill and evacuation plan','ផែនការសមយុទ្ធអគ្គិភ័យ'),participants:r?.participants||'',site:r?.site||'',exits:r?.exits||'',tasks:r?.tasks?.map(t=>({...t}))||DEFAULT_TASKS(),peopleVersion:r?._k||''});
+ const r=activePeople(),roster=rosterData(r);
+ editPlan({...roster,date:A.today(),title:L('消防演習與疏散計劃','Fire drill and evacuation plan','ផែនការសមយុទ្ធអគ្គិភ័យ'),
+  participants:r?.participants||'',site:r?.site||'',exits:r?.exits||'',peopleVersion:r?._k||''});
 }
 async function readWord(file){
  if(file.size>16*1024*1024)throw Error(L('Word 檔案超過 16 MB。','Word file exceeds 16 MB.','ឯកសារ Word លើស 16 MB។'));
@@ -224,7 +415,13 @@ async function importWord(file,mode){
 }
 function fieldsData(r){return Object.fromEntries(FIREFIELDS.map(([key])=>[key,words(r[key])]));}
 function editPlan(r={},file){
- const tasks=Array.isArray(r.tasks)?r.tasks:[],[start='',end='']=TIME(r.time);
+ const configured=rosterData(r,[]),tasks=configured.tasks;
+ const members=configured.members.slice();
+ for(const m of rosterData(activePeople()).members){
+  if(!members.some(p=>p.key===m.key))members.push(m);
+ }
+ for(const task of tasks)task.people=assignmentText(task,members);
+ const [start='',end='']=TIME(r.time);
  const d=widget(L('消防演習計劃／申請','Fire drill plan / request','ផែនការសមយុទ្ធអគ្គិភ័យ'),'<form><div class="fire-fields">'+
   inputField(FIREFIELDS.find(f=>f[0]==='date'),r.date)+
   '<label>'+esc(L('開始時間','Start time','ម៉ោងចាប់ផ្តើម'))+'<input name="start" type="time" value="'+esc(start)+'"></label>'+
@@ -232,17 +429,35 @@ function editPlan(r={},file){
   ['title','site','participants','applicant'].map(k=>inputField(FIREFIELDS.find(f=>f[0]===k),r[k])).join('')+'</div>'+
   (file?'<p class="fire-note">'+esc(file.name)+' · '+esc(L('可先核對內容後直接預覽送審。','Review the imported content and preview the request.','សូមពិនិត្យមុនផ្ញើសំណើ។'))+'</p>'+
    '<label class="fire-check"><input type="checkbox" name="setup"'+(!activePeople()&&tasks.some(t=>t.people)?' checked':'')+'> '+esc(L('一併存為以後的人員設定','Save these assignments for future drills','រក្សាការចាត់តាំងសម្រាប់ពេលក្រោយ'))+'</label>':'')+
-  (tasks.length?taskEditor(tasks,true):'<div class="fire-fields">'+FIREFIELDS.filter(f=>f[4]==='area'&&f[0]!=='exits').map(f=>inputField(f,r[f[0]])).join('')+'</div>')+
+  (tasks.length?'<details><summary>'+esc(L('新增本次人員','Add a person for this plan','បន្ថែមបុគ្គលិកសម្រាប់ផែនការនេះ'))+'</summary><div class="fire-fields">'+
+   '<label>'+esc(L('工號','Employee ID','លេខបុគ្គលិក'))+'<input data-plan-id></label>'+
+   '<label>'+esc(L('姓名／班組','Name or team','ឈ្មោះ ឬក្រុម'))+'<input data-plan-name></label>'+button(L('加入名單','Add to this plan','បន្ថែមទៅផែនការ'),'data-plan-add')+
+   '<span data-person-status role="status"></span></div></details><div data-plan-task-list></div>':'<div class="fire-fields">'+FIREFIELDS.filter(f=>f[4]==='area'&&f[0]!=='exits').map(f=>inputField(f,r[f[0]])).join('')+'</div>')+
   '<div class="fire-fields">'+inputField(FIREFIELDS.find(f=>f[0]==='exits'),r.exits)+'</div>'+
   (r.sourceText?'<details><summary>'+esc(L('查閱 Word 原文','Read the original Word text','អានអត្ថបទ Word ដើម'))+'</summary><pre class="fire-preview">'+esc(r.sourceText)+'</pre></details>':'')+
   '<div class="fire-actions"><button class="btn" type="submit" value="draft">'+esc(L('儲存草稿','Save draft','រក្សាសេចក្តីព្រាង'))+'</button>'+
   '<button class="btn primary" type="submit" value="review">'+esc(L('儲存並預覽送審','Save and preview for review','រក្សាទុក និងមើលសំណើ'))+'</button></div><p data-status role="status"></p></form>');
- const form=d.querySelector('form'),status=d.querySelector('[data-status]');
+ const form=d.querySelector('form'),status=d.querySelector('[data-status]'),list=d.querySelector('[data-plan-task-list]');
+ if(list){
+  bindPlanTasks(list,tasks,members);
+  d.querySelector('[data-plan-add]').onclick=()=>{
+   const id=d.querySelector('[data-plan-id]'),name=d.querySelector('[data-plan-name]'),info=d.querySelector('[data-person-status]');
+   if(!words(id.value)&&!words(name.value)){info.textContent=L('請輸入姓名或工號。','Enter a name or ID.','សូមបញ្ចូលឈ្មោះ ឬលេខ។');return;}
+   if(members.some(m=>words(id.value)?m.id===words(id.value):m.name?.toLowerCase()===words(name.value).toLowerCase())){
+    info.textContent=L('名單已有這位人員。','This person is already listed.','បុគ្គលិកនេះមានក្នុងបញ្ជីរួចហើយ។');return;
+   }
+   const opened=[...list.querySelectorAll('details[data-plan-assign][open]')].map(n=>n.closest('[data-plan-task]').dataset.planTask);
+   members.push({key:crypto.randomUUID(),id:words(id.value),name:words(name.value)});
+   id.value='';name.value='';bindPlanTasks(list,tasks,members);
+   for(const i of opened)list.querySelector('[data-plan-task="'+i+'"] details').open=true;
+   info.textContent=L('已加入，請到對應作業勾選。','Added. Select the person under the relevant task.','បានបន្ថែម។ សូមជ្រើសរើសនៅតាមការងារ។');
+  };
+ }
  const busy=on=>form.querySelectorAll('[type=submit]').forEach(b=>b.disabled=on);
  form.onsubmit=async event=>{
   event.preventDefault();busy(true);
   try{
-   const data=new FormData(form),v=fieldsData({...r,...Object.fromEntries(data)}),next=taskValues(tasks,data),startTime=words(data.get('start')),endTime=words(data.get('end'));
+   const data=new FormData(form),v=fieldsData({...r,...Object.fromEntries(data)}),next=snapshotTasks(tasks,members),startTime=words(data.get('start')),endTime=words(data.get('end'));
    v.time=[startTime,endTime].filter(Boolean).join('–')||(!TIME(r.time).length?r.time||'':'');
    if(!v.title||!validDate(v.date))throw Error(L('請確認計劃名稱和日期。','Check the title and date.','សូមពិនិត្យចំណងជើង និងកាលបរិច្ឆេទ។'));
    if(endTime&&(!startTime||endTime<startTime))throw Error(L('結束時間須在開始時間之後。','End time must follow start time.','ម៉ោងបញ្ចប់ត្រូវនៅក្រោយម៉ោងចាប់ផ្តើម។'));
@@ -259,15 +474,16 @@ function editPlan(r={},file){
    if(file)await saveEvidence([{id:'source|'+key,type:'source',date:v.date,name:file.name,blob:file}]);
    let peopleVersion=r.peopleVersion||'';
    if(file&&data.has('setup')){
-    const setting=settingsFrom({...r,...v,sourceName,tasks:next}),currentPeople=activePeople();
+    const setting=settingsFrom({...r,...v,sourceName,tasks:next,members}),currentPeople=activePeople();
     if(currentPeople&&JSON.stringify(settingsFrom(currentPeople))===JSON.stringify(setting))peopleVersion=currentPeople._k;
     else{
      peopleVersion='FPE|'+crypto.randomUUID();
      A.put({...setting,_kind:'drill_people',_k:peopleVersion,createdAt:new Date().toISOString()});
     }
    }
-   const changed=JSON.stringify([fieldsData(r),tasks])!==JSON.stringify([v,next]);
-   const record={...r,...v,tasks:next,peopleVersion,_kind:'drill_plan',_k:key,sourceName,approval:changed?null:r.approval};
+   const changed=JSON.stringify([fieldsData(r),r.tasks||[]])!==JSON.stringify([v,next]);
+   const assigned=new Set(next.flatMap(t=>t.assignments.map(a=>a.member)));
+   const record={...r,...v,tasks:next,members:members.filter(p=>assigned.has(p.key)),peopleVersion,_kind:'drill_plan',_k:key,sourceName,approval:changed?null:r.approval};
    A.put(record);
    month=ym(v.date);A.showMonth(month);
    if(event.submitter?.value==='review')await previewRequest(record);
@@ -328,7 +544,11 @@ function planMessage(r){
  const lines=[r.title,'Phary — Review / 審閱 · Paul — Approval / 核可'];
  for(const [k,zh,en] of planFields(r).filter(([k])=>k!=='title'&&k!=='exits'))lines.push(en+' / '+zh+' — '+r[k]);
  if(!r.time)lines.push('Time / 時間 — To be confirmed / 待確認');
- if(r.tasks?.length)lines.push('',...r.tasks.map((t,i)=>[String(i+1)+'.',t.time,TASKS[t.i]?.[2]||t.label,'—',t.people||'To assign / 待指派',t.note].filter(Boolean).join(' ')));
+ if(r.tasks?.length)r.tasks.forEach((t,i)=>{
+  const section=SECTIONS.find(s=>s[0]===t.section);
+  if(section&&r.tasks[i-1]?.section!==t.section)lines.push('',section[2]+' / '+section[1]);
+  lines.push([String(i+1)+'.',t.time,t.label||TASKS[t.i]?.[2],t.location,'—',t.people||'To assign / 待指派',t.note].filter(Boolean).join(' '));
+ });
  if(r.exits)lines.push('','Evacuation exits / 疏散出口',r.exits);
  return lines.join('\n');
 }
