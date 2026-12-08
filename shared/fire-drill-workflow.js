@@ -791,8 +791,11 @@ async function previewRequest(r){
  const f=await planSource(r._k);
  if(!d.isConnected)return;
  const attach=d.querySelector('[data-attachment]');
- if(f){const a=D.createElement('a');a.href=localUrl(d,f.blob);a.download=f.name;a.textContent=f.name;attach.append(a);}
- else if(r.sourceName)attach.textContent=L('本裝置保存的計劃原文會隨送審內容送出。','The imported plan text is included with the request.','អត្ថបទផែនការនឹងផ្ញើជាមួយសំណើ។');
+ if(f){
+  const a=D.createElement('a');a.href=localUrl(d,f.blob);a.download=f.name;a.textContent=f.name;attach.append(a);
+  if(f.blob.size>5*1024*1024)attach.append(' · '+L('原檔超過 5 MB，Telegram 將顯示完整計畫文字。','The source exceeds 5 MB; Telegram will show the full plan text.'));
+ }
+ else if(r.sourceName)attach.textContent=L('會送出目前預覽的計畫文字。','The plan text shown in the preview will be sent.','អត្ថបទផែនការនឹងផ្ញើជាមួយសំណើ។');
  b.disabled=Boolean(gaps.length);
  b.onclick=async()=>{
   b.disabled=true;
@@ -800,10 +803,8 @@ async function previewRequest(r){
    if(!r.sourceText&&(!r.time||!r.site||!r.applicant||!r.participants||!(r.tasks?.some(t=>t.people)||r.activity)))throw Error(L('送審前請補演習時間、地點、申請人、參加對象及工作分工。','Complete time, location, applicant, participants and assignments before submitting.','សូមបំពេញម៉ោង ទីតាំង អ្នកស្នើ អ្នកចូលរួម និងការចាត់តាំង។'));
    const current=A.live('drill_plan').find(x=>x._k===r._k);
    if(current?.updatedAt!==r.updatedAt||reviewing(current)||current.approval?.state==='approved')throw Error(L('資料已更新，請重新開啟。','The record changed. Reopen it and retry.','កំណត់ត្រាបានផ្លាស់ប្តូរ។'));
-   const currentPlan={name:'Fire-Drill-'+r.date+'.txt',blob:new Blob([lines],{type:'text/plain;charset=utf-8'})};
-   const files=[currentPlan];
-   if(f?.blob?.size&&f.blob.size<=5*1024*1024)files.push({name:f.name,blob:f.blob.type?f.blob:
-    new Blob([f.blob],{type:/\.docx$/i.test(f.name)?'application/vnd.openxmlformats-officedocument.wordprocessingml.document':'application/msword'})});
+   const source=f?.blob?.size&&f.blob.size<=5*1024*1024
+    ? {name:f.name,base64:(await dataUrl(f.blob)).split(',')[1]} : null;
    const revision=(await hash(new TextEncoder().encode(JSON.stringify([r._k,lines,r.approval?.batch||''])))).slice(0,24);
    const key='FP-'+revision,period=ym(r.date),actor=r.applicant||L('消防演習計劃','Fire drill plan','ផែនការសមយុទ្ធ');
    const intro=planSummaryLines(r).concat('', '① 審閱 / Review　Phary', '② 核可 / Approval　Paul').join('\n');
@@ -811,7 +812,7 @@ async function previewRequest(r){
     schemaVersion:2,reportKind:'fire_drill_plan',route:'review',title:r.title,lang:'both',period,batch:key,count:1,idempotencyKey:key,
     requestedBy:actor,applicant:actor,checker:actor,inspector:actor,requestedAt:localStamp(Date.now()),
     approverId:localStorage.getItem('ac_hra_approver_id')||'',
-    text:esc(lines.length<=3100?lines:lines.slice(0,2900).split('\n').slice(0,-1).join('\n')+'\n\n完整分工請見附件 / Full assignments in attachment\n① Phary — Review　② Paul — Approval'),attachments:await Promise.all(files.map(async a=>({fileName:a.name,name:a.name,mimeType:a.blob.type,src:await dataUrl(a.blob),label:r.title,recordKey:key}))),
+    firePlanText:lines,firePlanSource:source,
     items:[{key,id:key,name:r.title,date:r.date,period,kind:'fire_drill_plan',info:intro}]});
    const out=raw.data||raw;
    if(!out.batchId||!out.messageId||out.sentToGroup===false)throw Error(L('尚未收到群組送達確認。可稍後重試。','Group delivery was not confirmed. Retry later.','មិនទាន់បញ្ជាក់ការផ្ញើទៅក្រុម។'));
