@@ -21,10 +21,11 @@
     welfare: { ico: '🤝', page: 'ac_hra_welfare_suggestion_v1.html', key: 'welfare', zh: '福利（交通住宿／工會費／意見箱）', en: 'Welfare (transport / union / suggestion)', km: 'សុខុមាលភាព' },
     /* 2026-10-27 薪資架構已搬到 HRA-PAY（同網域，隱藏框架照常可用；資料仍是同一份 tool salary） */
     salary: { ico: '💵', page: '../ac-hra-pay/ac_hra_salary_v1.html', key: 'salary', zh: '薪資架構／職等', en: 'Salary structure / grades', km: 'ប្រាក់ខែ' },
+    employeeNotice: { ico: '👥', page: 'hra_portal_v2.html#employee-notice', key: 'employee_notice', zh: '每月員工資訊', en: 'Monthly Employee Information', km: 'ព័ត៌មានបុគ្គលិកប្រចាំខែ' },
     leave: { ico: '📝', page: 'ac_hra_employee_leave_v1.html', key: 'attendance_leave', zh: '員工資料（請假模組名冊）', en: 'Employee list (Leave)', km: 'បញ្ជីបុគ្គលិក' },
     calendar: { ico: '📅', page: 'ac_hra_calendar_v2.html', key: 'calendar', zh: '行事曆／假日', en: 'Calendar / holidays', km: 'ប្រតិទិន' }
   };
-  var ORDER = ['attendance', 'leave', 'onboarding', 'contract', 'maternity', 'manpower', 'certificate', 'welfare', 'salary', 'calendar'];
+  var ORDER = ['attendance', 'employeeNotice', 'leave', 'onboarding', 'contract', 'maternity', 'manpower', 'certificate', 'welfare', 'salary', 'calendar'];
   var items = [], busy = false, root = null, seq = 0;
 
   function lang() {
@@ -71,6 +72,14 @@
       try { var rows = XLSX.utils.sheet_to_json(wb.Sheets[sn], { header: 1, defval: '', raw: true }).slice(0, 10); text += ' ' + rows.map(function (r) { return r.slice(0, 16).join(' '); }).join(' '); } catch (_) {}
     });
     text = text.toLowerCase();
+    if (/employee[ _-]*(?:information|info)|workforce[ _-]*(?:snapshot|monthly)|每月員工資訊|員工資訊月報/i.test(n))
+      return {dest:'employeeNotice',why:L('員工資訊月報','employee information report','ព័ត៌មានបុគ្គលិក')};
+    if (/certificate|證書/.test(text) && /expiry|expiration|到期/.test(text) && /renewal|續辦|expected completion/.test(text) &&
+        !/passport|護照/.test(text))
+      return {dest:'certificate',why:L('證書到期與續辦欄','certificate expiry and renewal columns','ថ្ងៃផុតកំណត់')};
+    if (/calendar|行事曆|月度行程|schedule/i.test(n) && /date|日期/.test(text) &&
+        /shift|workday|drill|vote|stoppage|health check|meal|day off|調假|演習|體檢|投票|停工|薪資|預發餐費/.test(text))
+      return {dest:'calendar',why:L('行程日期與安排欄','schedule date and event columns','កាលវិភាគ')};
     /* 明確的格式先判斷（和模組自己的判斷一致） */
     if (sheets.some(function (s) { return /resign ?\(\d+\)|^jion|join ?\(\d+\)/.test(s); }) || /離職人員明細表|入職統計明細表/.test(text)) return { dest: 'onboarding', why: L('分頁 Join(n)/Resign(n)', 'Join(n)/Resign(n) sheets', '') };
     if (sheets.indexOf('vrt') >= 0 && (sheets.indexOf('join') >= 0 || sheets.indexOf('resigned') >= 0)) return { dest: 'manpower', why: L('分頁 VRT／Join／Resigned', 'VRT / Join / Resigned sheets', '') };
@@ -213,6 +222,19 @@
     return lines.slice(1).join(' · ');
   }
   async function importBatch(dest, list) {
+    if (dest === 'employeeNotice') {
+      try {
+        await g.HRAEmployeeNotice.importFiles(list.map(function (it) { return it.file; }));
+        list.forEach(function (it) {
+          it.state = 'ok'; it.on = false; it.doneDest = dest;
+          it.msg = L('已讀取。請在每月員工資訊核對月份及人數，再按上傳。','Read successfully. Verify the month and totals in Monthly Employee Information, then upload.','សូមផ្ទៀងផ្ទាត់មុនផ្ទុកឡើង');
+        });
+        render(); return true;
+      } catch (e) {
+        list.forEach(function (it) { it.state = 'err'; it.msg = e.message; });
+        render(); return false;
+      }
+    }
     var host = { notes: [] };
     list.forEach(function (it) { it.state = 'run'; it.msg = L('開啟模組、匯入中…', 'Opening module, importing…', '…'); }); render();
     var fr = null, res = '', ok = true, up = null;

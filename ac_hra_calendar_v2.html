@@ -17,6 +17,7 @@
 <link rel="preload" as="script" href="shared/portal-actionbar.js?v=2">
 <script type="text/x-ac-after-storage" src="shared/cloud-guard.js?v=2"></script>
 <script type="text/x-ac-after-storage" src="shared/calendar-model.js?v=76"></script>
+<script type="text/x-ac-after-storage" src="shared/hra-notices.js?v=1"></script>
 <script type="text/x-ac-after-storage" src="shared/calendar-source-v76.js?v=76"></script>
 <script type="text/x-ac-after-storage" src="shared/calendar-update-v76.js?v=76"></script>
 <script type="text/x-ac-after-storage" src="shared/calendar-inspect-v1.js?v=2"></script>
@@ -501,7 +502,7 @@ select#yearSel{display:none!important}
           <label class="form-label" data-t="notice_type">通知類型</label>
           <select class="form-select" id="tg-msgtype" onchange="previewTgMsg()">
             <option value="plan" data-t="holiday_plan">假期安排與核可</option>
-            <option value="nextmonth" data-t="next_month_summary">下月完整摘要</option>
+            <option value="nextmonth" data-t="next_month_summary">下月完整摘要</option><option value="agenda">月度行程 / Monthly agenda</option>
             <option value="period" data-t="selected_period_summary">所選期間摘要</option>
             <option value="changes" data-t="change_summary">日曆變更摘要</option>
             <option value="upcoming" data-t="upcoming_summary">即將到來假日</option>
@@ -653,6 +654,10 @@ select#yearSel{display:none!important}
 const TYPE_CFG = {
   history:{zh:'歷史說明',en:'Historical note',km:'កំណត់ត្រាចាស់',icon:'📋',bg:'#f1f5f9',border:'#cbd5e1',text:'#475569',dot:'#64748b'},
   payday:{zh:'發薪日',en:'Salary day',km:'ថ្ងៃបើកប្រាក់ខែ',icon:'💰',bg:'#e0f2fe',border:'#38bdf8',text:'#075985',dot:'#0284c7'},
+  drill:     {zh:'演習',en:'Drill',km:'សមយុទ្ធ',icon:'🧯',bg:'#fff3e0',border:'#ffb74d',text:'#9a3412',dot:'#c2410c'},
+  medical:   {zh:'體檢',en:'Health check',km:'ពិនិត្យសុខភាព',icon:'🩺',bg:'#ecfdf5',border:'#6ee7b7',text:'#065f46',dot:'#059669'},
+  vote:      {zh:'投票',en:'Voting',km:'បោះឆ្នោត',icon:'🗳️',bg:'#eef2ff',border:'#a5b4fc',text:'#3730a3',dot:'#4f46e5'},
+  mealadvance:{zh:'預發餐費',en:'Meal fee advance',km:'បុរេប្រទានថ្លៃអាហារ',icon:'🍱',bg:'#fffbeb',border:'#fcd34d',text:'#92400e',dot:'#d97706'},
   legal:     { zh:'法定假日', en:'Legal Holiday',    km:'ថ្ងៃឈប់ច្បាប់',    icon:'🔴', bg:'#ffebee', border:'#ef9a9a', text:'#c62828', dot:'#c62828' },
   regular:   { zh:'例假日',   en:'Regular Off',      km:'ថ្ងៃឈប់ធម្មតា',   icon:'🔵', bg:'#e8eaf6', border:'#9fa8da', text:'#283593', dot:'#3949ab' },
   substitute:{ zh:'調換假日', en:'Substitute Day',   km:'ថ្ងៃជំនួស',        icon:'🟠', bg:'#fff3e0', border:'#ffcc80', text:'#e65100', dot:'#f57c00' },
@@ -2304,12 +2309,20 @@ function calendarExcelEnglish(name){
 }
 function calendarExcelType(text){
   const s=String(text||'').toLowerCase();
-  if(/取消|cancel/.test(s))return 'cancelled';
-  if(/停工|半薪|half.?pay/.test(s))return 'halfpay';
-  if(/換假|調換|延後|substitute|postponed|make.?up/.test(s))return 'substitute';
-  if(/補假|加假|補班|makeup|added/.test(s))return 'makeup';
+  if(/取消.{0,4}假|cancel.{0,10}holiday/.test(s))return 'cancelled';
+  if(/半薪|half.?pay/.test(s))return 'halfpay';
+  if(/停工|stoppage|shutdown/.test(s))return 'stopwork';
+  if(/演習|演練|\bdrill\b|evacuation practice/.test(s))return 'drill';
+  if(/體檢|健檢|health ?check|medical exam/.test(s))return 'medical';
+  if(/投票|\b(?:voting|vote|election)\b/.test(s))return 'vote';
+  if(/預發餐費|餐費|meal (?:fee|allowance)/.test(s))return 'mealadvance';
+  if(/薪資|發薪|payday|salary (?:day|payment)/.test(s))return 'payday';
+  if(/驗廠|稽核|\baudit\b|inspection/.test(s))return 'inspect';
+  if(/補班|新增上班|extra workday|make.?up work/.test(s))return 'workday';
+  if(/延後|postpon/.test(s))return 'postponed';
+  if(/換假|調假|調換|substitute|holiday swap/.test(s))return 'substitute';
+  if(/補假|make.?up/.test(s))return 'makeup';
   if(/年假|annual/.test(s))return 'annual';
-  if(/新增上班|workday/.test(s))return 'workday';
   return 'legal';
 }
 function calendarExcelHeaderIndex(headers,re){
@@ -2321,19 +2334,24 @@ function parseCalendarExcelWorkbook(wb,sourceName){
   (wb.SheetNames||[]).forEach(sheetName=>{
     const ws=wb.Sheets[sheetName];if(!ws)return;
     const rows=XLSXStyle.utils.sheet_to_json(ws,{header:1,defval:'',raw:true});
-    const headerRow=(rows||[]).findIndex(r=>r.some(v=>/日期|date/i.test(String(v||''))&&r.some(x=>/假日|holiday|名稱|name|節日/i.test(String(x||'')))));
+    const headerRow=(rows||[]).findIndex(r=>r.some(v=>/日期|date/i.test(String(v||''))&&r.some(x=>/假日|holiday|名稱|name|節日|活動|行程|event|activity/i.test(String(x||'')))));
     const headers=headerRow>=0?rows[headerRow]:[];
-    const dateIdx=headerRow>=0?calendarExcelHeaderIndex(headers,/日期|date/i):27;
-    const nameIdx=headerRow>=0?calendarExcelHeaderIndex(headers,/假日|holiday|名稱|name|節日/i):26;
+    const dateIdx=headerRow>=0?calendarExcelHeaderIndex(headers,/^(?:日期|date|開始日期|start date)$/i):27;
+    const nameIdx=headerRow>=0?calendarExcelHeaderIndex(headers,/假日|holiday|名稱|name|節日|活動|行程|event|activity/i):26;
     const endIdx=headerRow>=0?calendarExcelHeaderIndex(headers,/結束|end/i):-1;
     const daysIdx=headerRow>=0?calendarExcelHeaderIndex(headers,/天數|日數|days?|span/i):29;
     const typeIdx=headerRow>=0?calendarExcelHeaderIndex(headers,/類型|type/i):-1;
+    const enIdx=calendarExcelHeaderIndex(headers,/^(?:en|english(?: name)?|英文(?:名稱)?)$/i);
+    const zhIdx=calendarExcelHeaderIndex(headers,/^(?:zh|chinese(?: name)?|中文(?:名稱)?)$/i);
+    const noteIdx=calendarExcelHeaderIndex(headers,/備註|remark|note/i);
+    const refIdx=calendarExcelHeaderIndex(headers,/對應日期|related date|reference date/i);
+
     let last=null,nextDate='';
     (rows||[]).forEach((row,ri)=>{
-      if(ri===headerRow)return;
+      if(ri<=headerRow)return;
       const date=calendarExcelDate(row[dateIdx]) || (row||[]).map(calendarExcelDate).find(Boolean) || '';
       if(!date)return;
-      const rawName=String(row[nameIdx]??'').trim() || (row||[]).find(v=>/假|節|holiday/i.test(String(v||''))) || '';
+      const rawName=String(row[zhIdx]||row[nameIdx]||row[enIdx]||'').trim() || (row||[]).find(v=>/假|節|holiday/i.test(String(v||''))) || '';
       if(!String(rawName).trim()){
         if(last && date===nextDate){last.enddate=date;last.days=Math.max(1,Math.round((parseDate(date)-parseDate(last.date))/86400000)+1);nextDate=calendarExcelAddDays(date,1);}
         return;
@@ -2344,22 +2362,25 @@ function parseCalendarExcelWorkbook(wb,sourceName){
       const rawDays=daysIdx>=0?Number(row[daysIdx]):0;
       const days=Number.isFinite(rawDays)&&rawDays>0&&rawDays<100?Math.round(rawDays):1;
       const explicitEnd=endIdx>=0?calendarExcelDate(row[endIdx]):'';
-      const h={id:uid(),date,enddate:explicitEnd||calendarExcelAddDays(date,days-1),zh:name,en:calendarExcelEnglish(name),km:'',type,days,note:String(rawName).replace(/\s+/g,' ').trim(),source:`Excel import: ${sourceName}`};
+      const enddate=explicitEnd>=date?explicitEnd:calendarExcelAddDays(date,days-1);
+      const h={id:uid(),date,enddate,zh:name,en:String(row[enIdx]||'').trim()||calendarExcelEnglish(name),km:'',type,
+        days:Math.round((parseDate(enddate)-parseDate(date))/86400000)+1,note:String(row[noteIdx]||'').trim(),
+        refdate:calendarExcelDate(row[refIdx]),source:`Excel import: ${sourceName}`};
       out.push(h);last=h;nextDate=calendarExcelAddDays(date,1);
     });
   });
   const seen={};
-  return out.filter(h=>{const k=`${h.date}|${h.type}`;if(seen[k])return false;seen[k]=1;return true;});
+  return out.filter(h=>{const k=`${h.date}|${h.type}|${h.zh}|${h.en}`;if(seen[k])return false;seen[k]=1;return true;});
 }
 function mergeCalendarExcelRecords(records){
   let added=0,updated=0,unchanged=0;
   (records||[]).forEach(h=>{
     const y=String(h.date).slice(0,4);if(!/^20\d{2}$/.test(y))return;
     if(!DB[y])DB[y]=[];
-    let idx=DB[y].findIndex(x=>x.date===h.date&&x.type===h.type);
-    if(idx<0)idx=DB[y].findIndex(x=>x.date===h.date&&calendarExcelName(x.zh||x.en)===calendarExcelName(h.zh||h.en));
+    const idx=DB[y].findIndex(x=>x.date===h.date&&(calendarExcelName(x.zh||x.en)===calendarExcelName(h.zh||h.en)||
+      (x.type===h.type&&x.en&&x.en===h.en)));
     if(idx<0){DB[y].push(h);added++;return;}
-    const old=DB[y][idx],next={...old,...h,id:old.id||h.id};
+    const old=DB[y][idx],next={...old,...h,id:old.id||h.id,note:h.note||old.note||'',refdate:h.refdate||old.refdate||''};
     if(JSON.stringify(old)===JSON.stringify(next))unchanged++;else{DB[y][idx]=next;updated++;}
   });
   return{added,updated,unchanged};
@@ -2432,9 +2453,15 @@ function buildUpcomingSummary(code){
   if(!list.length)out.push(z?'└ 目前沒有即將到來的假日。':'└ No upcoming holidays.');
   list.forEach((h,i)=>{out.push(`┌ <b>#${i+1} ${z?(h.zh||h.en):(h.en||h.zh)}</b>`,`├ ${z?'日期 / Date':'Date'} │ ${h.date}${h.enddate?` → ${h.enddate}`:''}`,`└ ${z?'類型 / Type':'Type'} │ ${typeCfg(h.type).icon} ${typeCfg(h.type)[z?'zh':'en']||h.type}`)});out.push('🏭 Vantage River Textiles · HRA');return out.join('\n');
 }
+function agendaBlocks(){
+  const requested=document.getElementById('tg-plan-month')?.value;
+  const month=HRANotices.period.test(requested||'')?requested:HRANotices.shift(ymd(new Date()).slice(0,7),1);
+  return HRANotices.calendar(flatDB(),month);
+}
 function buildTgMsg(){
   const mt=document.getElementById('tg-msgtype')?.value||'nextmonth',choice=document.getElementById('tg-lang')?.value||'both',yr=+(document.getElementById('tg-year')?.value||curYear),custom=document.getElementById('tg-msg')?.value.trim()||'';
   if(mt==='plan')return calendarPlanText();
+  if(mt==='agenda')return agendaBlocks().join('\n\n');
   const one=code=>{if(mt==='custom')return custom|| (code==='zh'?'（尚未輸入訊息）':'(No custom message)');if(mt==='changes')return buildChangeSummary(code);if(mt==='upcoming')return buildUpcomingSummary(code);if(mt==='year')return buildPeriodSummary(code,'year',new Date(yr,0,1));if(mt==='nextmonth'){const d=new Date();return buildPeriodSummary(code,'month',new Date(d.getFullYear(),d.getMonth()+1,1),'next')}return buildPeriodSummary(code,analysisMode,analysisAnchor)};
   return choice==='both'?`${one('zh')}\n\n──────────────────\n\n${one('en')}`:one(choice)
 }
@@ -2443,7 +2470,17 @@ function gasUrl(){return localStorage.getItem('vrt_att_cloud_v1_url')||localStor
 async function postCalendarGas(payload){const url=gasUrl();if(!url)throw new Error(lang==='en'?'Please configure the GAS URL in Cloud Sync first.':'請先在雲端同步設定 GAS URL。');const r=await fetch(url,{method:'POST',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(payload)}),d=await r.json();if(d.ok===false)throw new Error(d.error||'GAS error');return d}
 async function sendTelegram(){
   const stEl=document.getElementById('tg-status'),msg=buildTgMsg();stEl.innerHTML=`<div class="warn-box">${lang==='en'?'Sending manually…':'手動發送中…'} ✈️</div>`;
-  try{const d=await postCalendarGas({action:'telegram',tool:'calendar',text:document.getElementById('tg-msgtype').value==='plan'?esc(msg):msg,parse_mode:'HTML',messageType:document.getElementById('tg-msgtype').value,language:document.getElementById('tg-lang').value}),x=d.data||d;if(!x.messageId&&!x.message_id)throw new Error(x.error||(lang==='en'?'Telegram delivery was not confirmed.':'Telegram 未確認送達。'));stEl.innerHTML=`<div class="success-msg">✅ ${lang==='en'?'Sent to the Telegram group.':'已直接通知 Telegram 群組。'}</div>`;if(window.HRAAutoSync)HRAAutoSync.schedule('calendar','telegram',{},60);else if(window.HRAAutoSync)HRAAutoSync.schedule('calendar','approval',{},60);else if(window.calPush)await window.calPush({auto:true})}
+  try{
+    const mode=document.getElementById('tg-msgtype').value;
+    const parts=mode==='agenda'?HRANotices.chunks(agendaBlocks()).map(HRANotices.html):[mode==='plan'?esc(msg):msg];
+    if(!parts.length)throw Error(lang==='en'?'No events in this month.':'本月沒有已登記行程。');
+    for(const text of parts){
+      const d=await postCalendarGas({action:'telegram',tool:'calendar',text,parse_mode:'HTML',messageType:mode,language:mode==='agenda'?'both':document.getElementById('tg-lang').value}),x=d.data||d;
+      if(!x.messageId&&!x.message_id)throw Error(x.error||(lang==='en'?'Telegram delivery was not confirmed.':'Telegram 未確認送達。'));
+    }
+    stEl.innerHTML=`<div class="success-msg">✅ ${lang==='en'?'Sent to the Telegram group.':'已通知 Telegram 群組。'}</div>`;
+    if(window.HRAAutoSync)HRAAutoSync.schedule('calendar','telegram',{},60);else if(window.calPush)await window.calPush({auto:true});
+  }
   catch(e){stEl.innerHTML=`<div class="error-msg">❌ ${esc(e.message)}</div>`}setTimeout(()=>stEl.innerHTML='',8000)
 }
 function selectedCalendarPlan(){

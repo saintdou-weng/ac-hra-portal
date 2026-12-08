@@ -8,19 +8,19 @@
 <link rel="preload" as="script" href="shared/hra-smart-sync.js?v=49">
 <link rel="preload" as="script" href="shared/telegram-evidence.js?v=45">
 <link rel="preload" as="script" href="shared/hra-auto-sync.js?v=49">
-<link rel="preload" as="script" href="shared/certificate-model.js?v=76">
-<link rel="preload" as="script" href="shared/certificate-workflow.js?v=82">
+<link rel="preload" as="script" href="shared/certificate-model.js?v=77">
+<link rel="preload" as="script" href="shared/certificate-workflow.js?v=83">
 <link rel="preload" as="script" href="shared/hra-attachments.js?v=45">
-<link rel="preload" as="script" href="shared/certificate-evidence.js?v=77">
+<link rel="preload" as="script" href="shared/certificate-evidence.js?v=78">
 <link rel="preload" as="script" href="shared/xlsx.full.min.js?v=0.18.5">
 <script type="text/x-ac-after-storage" src="shared/cloud-guard.js?v=2"></script>
 <script type="text/x-ac-after-storage" src="shared/hra-smart-sync.js?v=49"></script>
 <script type="text/x-ac-after-storage" src="shared/telegram-evidence.js?v=45"></script>
 <script type="text/x-ac-after-storage" src="shared/hra-auto-sync.js?v=49"></script>
-<script type="text/x-ac-after-storage" src="shared/certificate-model.js?v=76"></script>
-<script type="text/x-ac-after-storage" src="shared/certificate-workflow.js?v=82"></script>
+<script type="text/x-ac-after-storage" src="shared/certificate-model.js?v=77"></script>
+<script type="text/x-ac-after-storage" src="shared/certificate-workflow.js?v=83"></script>
 <script type="text/x-ac-after-storage" src="shared/hra-attachments.js?v=45"></script>
-<script type="text/x-ac-after-storage" src="shared/certificate-evidence.js?v=77"></script>
+<script type="text/x-ac-after-storage" src="shared/certificate-evidence.js?v=78"></script>
 <script src="shared/card-viewer.js?v=3"></script>
 <link rel="stylesheet" href="shared/certificate-evidence.css?v=76">
 <title>AC HRA Certificate &amp; Visa</title>
@@ -388,8 +388,11 @@ tbody tr:hover{background:#f7fbfe}.row-click{cursor:pointer}.muted{color:var(--m
         <div class="field"><label data-i18n="startDate">開始日</label><input id="certStart" type="date"></div>
         <div class="field"><label data-i18n="expiryDate">到期日</label><input id="certExpiry" type="date"></div>
         <div class="field"><label data-i18n="renewalDate">續期日</label><input id="certRenewal" type="date"></div>
-        <div class="field"><label data-i18n="status">狀態</label><select id="certStatus"><option value="active" data-i18n="active">有效</option><option value="complete" data-i18n="complete">已完成</option><option value="stopped" data-i18n="stopped">停止</option></select></div>
+        <div class="field"><label data-i18n="status">狀態</label><select id="certStatus"><option value="active" data-i18n="active">有效</option><option value="in_progress" data-i18n="in_progress">進行中 / In progress</option><option value="complete" data-i18n="complete">已完成</option><option value="stopped" data-i18n="stopped">停止</option></select></div>
         <div class="field"><label data-i18n="contact">聯絡人</label><input id="certContact"></div>
+        <div class="field"><label>預計完成日 / Expected completion</label><input id="certRenewalExpected" type="date"></div>
+        <div class="field"><label>完成日 / Completed on</label><input id="certRenewalCompleted" type="date"></div>
+        <div class="field full"><label>續辦進度備註 / Renewal progress note</label><input id="certRenewalNote"></div>
         <div class="field"><label data-i18n="completedForDate">已完成到哪個期限</label><input id="certCompletedFor" type="date"></div>
         <div class="field"><label>新版生效月份 / Effective From</label><input id="certEffectiveFrom" type="month"></div>
         <div class="field full"><label>證書照片 / PDF · Certificate Evidence</label>
@@ -667,7 +670,7 @@ function allEvents(month=certificateViewMonth()){
 }
 function typeLabel(type){return tr({certificate:'companyCert',passport:'passport',visa:'visa',workPermit:'workPermit',residence:'residence'}[type]||type)}
 function statusKey(s){return {active:'statusActive',complete:'statusComplete',completed:'statusComplete',stopped:'statusStopped',resigned:'statusResigned',not_in_latest:'statusMissing',pending:'statusPending',approved:'statusApproved',mixed:'mixedDecision',rejected:'statusRejected',draft:'statusDraft',due:'due',expired:'expired'}[s]||s}
-function badge(s,label){const cls=['approved','complete','completed','active'].includes(s)?'b-'+(s==='completed'?'complete':s):['pending','due','not_in_latest'].includes(s)?'b-'+s:['expired','rejected','resigned'].includes(s)?'b-'+s:['stopped','draft'].includes(s)?'b-'+s:'b-draft';return `<span class="badge ${cls}">${esc(label||tr(statusKey(s)))}</span>`}
+function badge(s,label){const cls=['approved','complete','completed','active'].includes(s)?'b-'+(s==='completed'?'complete':s):['pending','due','not_in_latest','in_progress'].includes(s)?'b-'+(s==='in_progress'?'pending':s):['expired','rejected','resigned'].includes(s)?'b-'+s:['stopped','draft'].includes(s)?'b-'+s:'b-draft';return `<span class="badge ${cls}">${esc(label||tr(statusKey(s)))}</span>`}
 function eventState(e){if(e.completed)return'complete';if(e.days<0)return'expired';if(e.days<=Number(STATE.settings.reminderDays||45))return'due';return'active'}
 function emptyRow(cols,msg='noData'){return `<tr><td colspan="${cols}"><div class="empty"><div class="ico">📭</div>${esc(tr(msg))}</div></td></tr>`}
 function distinctDepartments(){
@@ -768,7 +771,8 @@ function certCards(){
   const cs=certificatesForMonth().filter(c=>certificateInView(c)&&(!q||norm([c.category,c.name,c.contact,c.remark].join(' ')).includes(q))&&(!dep||(c.department||c.category)===dep)).sort((a,b)=>String(a.category||'').localeCompare(String(b.category||''))||String(a.renewalDate||a.expiryDate||'9999').localeCompare(String(b.renewalDate||b.expiryDate||'9999')));
   const due=c=>{const d=c.renewalDate||c.expiryDate;return d?dayDiff(d):Infinity};
   HRACards.list('certCards',cs,{id:'cert',L:certCL,empty:tr('noData'),icon:()=>'📜',photos:certPhotos,
-    title:c=>esc(c.name||'—'),sub:c=>esc((c.department||c.category||'')+' · '+certCL('到期 ','Exp ')+fmtDate(c.expiryDate)),
+    title:c=>esc(c.name||'—'),sub:c=>esc([(c.department||c.category||''),certCL('到期 ','Exp ')+fmtDate(c.expiryDate),
+      c.status==='in_progress'?tr('in_progress'):'',c.renewalExpected?certCL('預計完成 ','Expected ')+c.renewalExpected:''].filter(Boolean).join(' · ')),
     right:c=>{const d=due(c);return d===Infinity?certPill('active','—'):certPill(d<0?'expired':d<=Number(STATE.settings.reminderDays||45)?'due':'active',certDaysTxt(d))},
     tone:c=>{const d=due(c);return d===Infinity?'':d<0?'red':d<=Number(STATE.settings.reminderDays||45)?'amber':'green'},
     group:c=>({k:c.category||'-',label:'🏷 '+(c.category||tr('unknown'))}),
@@ -804,14 +808,30 @@ function yearFrom(...parts){
   return new Date().getFullYear()
 }
 function sourceStatus(remark){
-  const s=String(remark||'');if(/STOP|CANCEL/i.test(s))return'stopped';if(/DONE|COMPLETE/i.test(s))return'complete';return'active'
+  const s=String(remark||'');if (/STOP|CANCEL|停止|取消/i.test(s))return 'stopped';
+  if (/IN.PROGRESS|PENDING|APPLIED|UNDER.RENEWAL|PROCESSING|進行中|申請中|續辦中/i.test(s))return 'in_progress';
+  if (/DONE|COMPLETE|已完成/i.test(s))return 'complete';
+  return 'active'
 }
 function certificateImportKey(x){return HRACertificateModel.certIdentity(x)}
+function hasCertificateHeaders(row){
+  const s=headerText(row);
+  return /CERTIFICATE|證書/.test(s)&&/EXPIR|\bEXP\b|到期|有效期限/.test(s)&&!/PASS\s*[- ]?PORT/.test(s);
+}
 function parseCertificate(rows,file,sheet,ws){
-  const hi=rows.findIndex(r=>{const s=headerText(r);return s.includes('CERTIFICATE')&&s.includes('START')&&s.includes('RENEW')&&!/PASS\s*[- ]?PORT|PASSPORT/.test(s)});
+  const hi=rows.findIndex(hasCertificateHeaders);
   if(hi<0)return[];
   const h=rows[hi].map(x=>clean(x).toUpperCase()),idx=(re,fallback)=>{const n=h.findIndex(x=>re.test(x));return n>=0?n:fallback};
-  const flat=h.some(x=>/^CATEGORY$/.test(x)),iCat=flat?idx(/^CATEGORY$/,1):idx(/CERTIFICATE/,1),iName=flat?idx(/CERTIFICATE/,2):iCat+1,iCost=idx(/PRICE|^COST/,3),iDept=idx(/^DEPARTMENT$/,-1),iStatus=idx(/^STATUS$/,-1),iStart=idx(/START/,5),iExp=idx(/EXP/,6),iRenew=idx(/RENEW/,7),iRemark=idx(/REMARK/,8),iContact=idx(/CONT/,9);
+  const flat=h.some(x=>/^(CATEGORY|類別)$/.test(x)),
+    iCat=flat?idx(/^(CATEGORY|類別)$/,1):idx(/CERTIFICATE|證書/,1),
+    iName=flat?idx(/CERTIFICATE|證書|^(NAME|名稱)$/,2):idx(/^(?:CERTIFICATE NAME|證書名稱|NAME|名稱)$/,
+      /(?:PRICE|EXPIR|到期|費用|STATUS|START)/.test(h[iCat+1]||'')?iCat:iCat+1),
+    iCost=idx(/PRICE|^COST|費用/,h.length>=9?3:-1),iDept=idx(/^DEPARTMENT$|部門/,-1),
+    iStatus=idx(/^STATUS$|狀態/,-1),iStart=idx(/START|開始/,-1),iExp=idx(/EXPIR|^EXP\.?$|到期|有效期限/,-1),
+    iRenew=idx(/^(?:RENEW(?:AL)?(?: DATE)?|續期日|續辦日)$/,-1),iRemark=idx(/^(?:REMARKS?|備註)$/,-1),iContact=idx(/CONT|聯絡/,-1),
+    iExpected=idx(/EXPECTED.*(?:COMPLET|DATE)|預計完成/,-1),
+    iCompleted=idx(/COMPLETED (?:ON|DATE)|^COMPLETION DATE$|實際完成|^完成日/,-1),
+    iProgress=idx(/PROGRESS NOTE|RENEWAL NOTE|進度備註|續辦備註/,-1);
   let current='';const year=yearFrom(rows[0]?.[0],file,sheet);const out=[];
   for(let r=hi+1;r<rows.length;r++){
     const row=rows[r];if(!row||row.every(v=>clean(v)===''))continue;
@@ -821,7 +841,10 @@ function parseCertificate(rows,file,sheet,ws){
     out.push({
       id:'',category:current||name,name,department:iDept>=0?clean(row[iDept]):current||'',cost:certificateCost(row[iCost]).amount,costText:certificateCost(row[iCost]).text,costIsRate:certificateCost(row[iCost]).isRate,
       startDate:isoDate(row[iStart]),expiryDate:expiry,renewalDate:renewal,remark,contact:clean(row[iContact]),
-      status:iStatus>=0?clean(row[iStatus])||sourceStatus(remark):sourceStatus(remark),completedForDate:'',sourceRow:r+1,highlighted:certificateRowHighlighted(ws,r),
+      ...(clean(row[iStatus])||sourceStatus(remark)!=='active'?{status:sourceStatus(clean(row[iStatus])||remark)}:{}),
+      ...(iExpected>=0?{renewalExpected:isoDate(row[iExpected])}:{}),
+      ...(iCompleted>=0?{renewalCompleted:isoDate(row[iCompleted])}:{}),
+      ...(iProgress>=0?{renewalNote:clean(row[iProgress])}:{}),sourceRow:r+1,highlighted:certificateRowHighlighted(ws,r),
       sourceFile:file,sourceSheet:sheet,sourceYear:year,sourceRank:year*100,source:'excel'
     })
   }
@@ -869,7 +892,7 @@ function parseWorkbook(wb,file){
   const certificates=[];const candidates=[];let certificateScopeRecognized=false;
   wb.SheetNames.forEach(sheet=>{
     const rows=XLSX.utils.sheet_to_json(wb.Sheets[sheet],{header:1,raw:true,defval:''});
-    if(rows.some(r=>{const h=headerText(r);return h.includes('CERTIFICATE')&&h.includes('START')&&h.includes('RENEW')&&!/PASSPORT|PASS PORT/.test(h)}))certificateScopeRecognized=true;
+    if(rows.some(hasCertificateHeaders))certificateScopeRecognized=true;
     const c=parseCertificate(rows,file,sheet,wb.Sheets[sheet]);if(c.length)certificates.push(...c);
     const p=parsePersonSheet(rows,file,sheet);if(p)candidates.push(p)
   });
@@ -934,7 +957,7 @@ function previewCertEvidence(files){CertificateEvidence.add(files,'cert');docume
 function openCertForm(id=''){
   if(!certificateCanEdit())return;
   document.getElementById('certForm').reset();CERT_PENDING_FILES=[];const c=certificatesForMonth().find(x=>x.id===id)||{}, v=certCurrentVersion(c);
-  setVal('certId',c.id);setVal('certCategory',c.category);setVal('certName',c.name);setVal('certDepartment',c.department);setVal('certCost',v.costText??c.costText??v.cost??c.cost);setVal('certStart',v.startDate||c.startDate);setVal('certExpiry',v.expiryDate||c.expiryDate);setVal('certRenewal',v.renewalDate||c.renewalDate);setVal('certEffectiveFrom',certificateViewMonth());setVal('certStatus',c.status||'active');setVal('certContact',c.contact);setVal('certCompletedFor',c.completedForDate);setVal('certRemark',v.remark??c.remark);renderCertVersionUI(c);openModal('certModal')
+  setVal('certId',c.id);setVal('certCategory',c.category);setVal('certName',c.name);setVal('certDepartment',c.department);setVal('certCost',v.costText??c.costText??v.cost??c.cost);setVal('certStart',v.startDate||c.startDate);setVal('certExpiry',v.expiryDate||c.expiryDate);setVal('certRenewal',v.renewalDate||c.renewalDate);setVal('certEffectiveFrom',certificateViewMonth());setVal('certStatus',c.status||'active');setVal('certContact',c.contact);setVal('certCompletedFor',c.completedForDate);setVal('certRenewalExpected',c.renewalExpected);setVal('certRenewalCompleted',c.renewalCompleted);setVal('certRenewalNote',c.renewalNote);setVal('certRemark',v.remark??c.remark);renderCertVersionUI(c);openModal('certModal')
 }
 async function saveCertificate(e){return CertificateEvidence.saveCertificate(e);}
 async function deleteCertificate(id){if(!certificateCanEdit())return;HRACertificateModel.baseline(STATE,new Date().toISOString());if(!confirm(tr('confirmDelete')))return;STATE.certificates=STATE.certificates.filter(x=>x.id!==id);selectedCerts.delete(id);saveCertificateRevision('Certificate removed');await persist('record-deleted');renderAll();}

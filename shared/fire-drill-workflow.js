@@ -14,6 +14,9 @@ const FIREFIELDS=[
  ['attendance','集合與點名','Assembly and headcount','ការប្រមូលផ្តុំ និងរាប់ចំនួន','area'],
  ['firstAid','急救分工','First-aid assignments','ការចាត់តាំងសង្គ្រោះបឋម','area'],
  ['extinguish','滅火演練','Fire-extinguishing practice','ការអនុវត្តពន្លត់ភ្លើង','area'],
+ ['auditDate','上次驗廠日','Last audit date','កាលបរិច្ឆេទសវនកម្មមុន','date'],
+ ['auditTotal','驗廠當天出勤人數','Audit-day attendance','វត្តមានថ្ងៃសវនកម្ម','number'],
+ ['auditSource','人數來源','Attendance source','ប្រភពវត្តមាន'],
  ['exits','疏散出口與備註','Evacuation exits and notes','ច្រកចេញ និងកំណត់ចំណាំ','area']
 ];
 const words=(r)=>String(r||'').trim();
@@ -533,7 +536,8 @@ function editPlan(r={},file){
   '<label>'+esc(L('開始時間','Start time','ម៉ោងចាប់ផ្តើម'))+'<input name="start" type="time" value="'+esc(start)+'"></label>'+
   '<label>'+esc(L('結束時間','End time','ម៉ោងបញ្ចប់'))+'<input name="end" type="time" value="'+esc(end)+'"></label>'+
   ['site','participants','applicant'].map(k=>inputField(FIREFIELDS.find(f=>f[0]===k),r[k])).join('')+'</div>'+
-  '<div class="fire-fields">'+inputField(FIREFIELDS.find(f=>f[0]==='exits'),r.exits)+'</div>'+
+  '<div class="fire-fields">'+['auditDate','auditTotal','auditSource','exits'].map(k=>inputField(FIREFIELDS.find(f=>f[0]===k),r[k])).join('')+'</div>'+
+  '<div class="fire-actions">'+button(L('帶入驗廠當天出勤','Use audit-day attendance','យកវត្តមានថ្ងៃសវនកម្ម'),'data-fill-audit')+'</div><p class="fire-note" data-audit-note role="status"></p>'+
   (file?'<p class="fire-note">'+esc(file.name)+' · '+esc(L('可先核對內容後直接預覽送審。','Review the imported content and preview the request.','សូមពិនិត្យមុនផ្ញើសំណើ។'))+'</p>'+
    '<label class="fire-check"><input type="checkbox" name="setup"'+(!activePeople()&&tasks.some(t=>t.people)?' checked':'')+'> '+esc(L('一併存為以後的人員設定','Save these assignments for future drills','រក្សាការចាត់តាំងសម្រាប់ពេលក្រោយ'))+'</label>':'')+
   '</div><div data-plan-pane="duties" hidden>'+
@@ -545,6 +549,26 @@ function editPlan(r={},file){
   '<div class="fire-plan-footer"><div class="fire-actions"><button class="btn" type="submit" value="draft">'+esc(L('儲存草稿','Save draft','រក្សាសេចក្តីព្រាង'))+'</button>'+
   '<button class="btn primary" type="submit" value="review">'+esc(L('3　預覽並送審','3  Preview submission','3  មើលសំណើ'))+'</button></div><p data-status role="status"></p></div></form>');
  const form=d.querySelector('form'),status=d.querySelector('[data-status]'),list=d.querySelector('[data-plan-task-list]');
+ const auditButton=form.querySelector('[data-fill-audit]'),auditNote=form.querySelector('[data-audit-note]');
+ auditButton.onclick=async()=>{
+  const date=form.elements.auditDate.value;
+  if(!validDate(date)){auditNote.textContent=L('請先選上次驗廠日。','Select the last audit date first.');return;}
+  auditButton.disabled=true;
+  try{
+   const [details,evidence]=await Promise.all([g.HRAFireData.attendance(date),readEvidence()]);
+   if(date!==form.elements.auditDate.value)return;
+   const local=attendanceReference(date,evidence);
+   const psj=details.counted||local.counted||details.psjSummary;
+   const n=psj?.present??details.report?.present??local.report?.present;
+   if(n==null)throw Error(L('找不到這天的出勤，可手動補入。','No attendance found for this date. You can enter it manually.'));
+   form.elements.auditTotal.value=n;
+   form.elements.auditSource.value=psj?'PSJHR':'HRA';
+   auditNote.textContent=L('已帶入當天出勤。','Audit-day attendance applied.');
+  }catch(e){auditNote.textContent=msg(e);}finally{auditButton.disabled=false;}
+ };
+ form.elements.auditDate.onchange=()=>{
+  form.elements.auditTotal.value='';form.elements.auditSource.value='';auditNote.textContent='';
+ };
  function showStep(key){
   for(const pane of form.querySelectorAll('[data-plan-pane]'))pane.hidden=pane.dataset.planPane!==key;
   for(const b of form.querySelectorAll('[data-plan-step]')){
@@ -625,6 +649,10 @@ function editPlan(r={},file){
    const data=new FormData(form),v=fieldsData({...r,...Object.fromEntries(data)}),next=snapshotTasks(tasks,members),startTime=words(data.get('start')),endTime=words(data.get('end'));
    v.time=[startTime,endTime].filter(Boolean).join('–')||(!TIME(r.time).length?r.time||'':'');
    if(!v.title||!validDate(v.date)){showStep('details');throw Error(L('請確認計劃名稱和日期。','Check the title and date.','សូមពិនិត្យចំណងជើង និងកាលបរិច្ឆេទ។'));}
+   if((v.auditDate&&(!validDate(v.auditDate)||v.auditDate>v.date))||
+      (v.auditTotal!==''&&(!v.auditDate||!/^\d+$/.test(v.auditTotal)))) {
+    showStep('details');throw Error(L('請確認驗廠日期及出勤人數。','Check the last audit date and attendance count.'));
+   }
    if(endTime&&(!startTime||endTime<startTime))throw Error(L('結束時間須在開始時間之後。','End time must follow start time.','ម៉ោងបញ្ចប់ត្រូវនៅក្រោយម៉ោងចាប់ផ្តើម។'));
    const current=r._k&&A.live('drill_plan').find(x=>x._k===r._k);
    if(r._k&&(current?.updatedAt!==r.updatedAt||reviewing(current)||current.approval?.state==='approved'))throw Error(L('資料已更新，請重新開啟。','The record changed. Reopen it and retry.','កំណត់ត្រាបានផ្លាស់ប្តូរ។'));
@@ -710,16 +738,40 @@ function dataUrl(blob){
   const f=new FileReader();f.onload=()=>resolve(f.result);f.onerror=()=>reject(f.error);f.readAsDataURL(blob);
  });
 }
+function dateWithWeekday(date){
+ const day=new Date(date+'T00:00:00Z').getUTCDay();
+ return date+'（星期'+'日一二三四五六'[day]+' / '+['Sun','Mon','Tue','Wed','Thu','Fri','Sat'][day]+'）';
+}
+function planSummaryLines(r){
+ const rows=['🧯 '+r.title,'━━━━━━━━━━━━━━━━',
+  '📅 演習日期 / Drill date　'+dateWithWeekday(r.date),
+  '🕒 演習時間 / Time　'+(r.time||'待確認 / To be confirmed')];
+ for(const [key,zh,en] of FIREFIELDS.filter(([k])=>['site','participants','applicant'].includes(k))){
+  if(r[key])rows.push(zh+' / '+en+'　'+r[key]);
+ }
+ if(validDate(r.auditDate)){
+  rows.push('', '📋 上次驗廠 / Last audit　'+dateWithWeekday(r.auditDate));
+  if(r.auditTotal!==''&&r.auditTotal!=null)rows.push('當天出勤 / Attendance　'+r.auditTotal+(r.auditSource?' · '+r.auditSource:''));
+ }
+ return rows;
+}
 function planMessage(r){
- const lines=[r.title,'Phary — Review / 審閱 · Paul — Approval / 核可'];
- for(const [k,zh,en] of planFields(r).filter(([k])=>k!=='title'&&k!=='exits'))lines.push(en+' / '+zh+' — '+r[k]);
- if(!r.time)lines.push('Time / 時間 — To be confirmed / 待確認');
+ const lines=planSummaryLines(r);
  if(r.tasks?.length)r.tasks.forEach((t,i)=>{
-  const section=SECTIONS.find(s=>s[0]===t.section);
-  if(section&&r.tasks[i-1]?.section!==t.section)lines.push('',section[2]+' / '+section[1]);
-  lines.push([String(i+1)+'.',t.time,t.label||TASKS[t.i]?.[2],t.location,'—',t.people||'To assign / 待指派',t.note].filter(Boolean).join(' '));
+  const section=SECTIONS.find(s=>s[0]===t.section),template=TASKS[t.i];
+  if(section&&r.tasks[i-1]?.section!==t.section)lines.push('','━━ '+section[1]+' / '+section[2]+' ━━');
+  lines.push('',(i+1)+'. '+(t.label||(template?template[1]+' / '+template[2]:'作業 / Task')));
+  if(t.time)lines.push('   時間 / Time　'+t.time);
+  if(t.location)lines.push('   地點 / Location　'+t.location);
+  const people=assignmentText(t,r.members||[])||t.people;
+  lines.push('   負責人 / Assigned　'+(people||'待指派 / To assign'));
+  if(t.note)lines.push('   說明 / Details　'+t.note);
  });
- if(r.exits)lines.push('','Evacuation exits / 疏散出口',r.exits);
+ else for(const [key,zh,en] of FIREFIELDS.filter(([k])=>SECTIONS.some(sec=>sec[0]===k))){
+  if(r[key])lines.push('',zh+' / '+en,r[key]);
+ }
+ if(r.exits)lines.push('','疏散出口與備註 / Evacuation exits and notes',r.exits);
+ lines.push('','━━━━━━━━━━━━━━━━','① 審閱 / Review　Phary','② 核可 / Approval　Paul');
  return lines.join('\n');
 }
 async function previewRequest(r){
@@ -754,12 +806,12 @@ async function previewRequest(r){
     new Blob([f.blob],{type:/\.docx$/i.test(f.name)?'application/vnd.openxmlformats-officedocument.wordprocessingml.document':'application/msword'})});
    const revision=(await hash(new TextEncoder().encode(JSON.stringify([r._k,lines,r.approval?.batch||''])))).slice(0,24);
    const key='FP-'+revision,period=ym(r.date),actor=r.applicant||L('消防演習計劃','Fire drill plan','ផែនការសមយុទ្ធ');
-   const intro=[r.title,'Phary — Review / 審閱 → Paul — Approval / 核可',r.date+' · '+(r.time||'Time to be confirmed / 時間待確認'),r.site,r.participants].filter(Boolean).join('\n');
+   const intro=planSummaryLines(r).concat('', '① 審閱 / Review　Phary', '② 核可 / Approval　Paul').join('\n');
    const raw=await A.post({action:'approvalRequest',type:'approvalRequest',tool:'safety',module:'safety',scope:'fire_drill_plan',
     schemaVersion:2,reportKind:'fire_drill_plan',route:'review',title:r.title,lang:'both',period,batch:key,count:1,idempotencyKey:key,
     requestedBy:actor,applicant:actor,checker:actor,inspector:actor,requestedAt:localStamp(Date.now()),
     approverId:localStorage.getItem('ac_hra_approver_id')||'',
-    text:esc(lines.length<=3100?lines:intro),attachments:await Promise.all(files.map(async a=>({fileName:a.name,name:a.name,mimeType:a.blob.type,src:await dataUrl(a.blob),label:r.title,recordKey:key}))),
+    text:esc(lines.length<=3100?lines:lines.slice(0,2900).split('\n').slice(0,-1).join('\n')+'\n\n完整分工請見附件 / Full assignments in attachment\n① Phary — Review　② Paul — Approval'),attachments:await Promise.all(files.map(async a=>({fileName:a.name,name:a.name,mimeType:a.blob.type,src:await dataUrl(a.blob),label:r.title,recordKey:key}))),
     items:[{key,id:key,name:r.title,date:r.date,period,kind:'fire_drill_plan',info:intro}]});
    const out=raw.data||raw;
    if(!out.batchId||!out.messageId||out.sentToGroup===false)throw Error(L('尚未收到群組送達確認。可稍後重試。','Group delivery was not confirmed. Retry later.','មិនទាន់បញ្ជាក់ការផ្ញើទៅក្រុម។'));
