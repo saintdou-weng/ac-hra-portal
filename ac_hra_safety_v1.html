@@ -11,7 +11,10 @@
 <script type="text/x-ac-after-storage" src="shared/hra-smart-sync.js?v=49"></script>
 <script type="text/x-ac-after-storage" src="shared/hra-auto-sync.js?v=49"></script>
 <title>AC HRA Safety &amp; Employee Relations</title>
-<script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+<script src="shared/xlsx.full.min.js"></script>
+<link rel="stylesheet" href="shared/fire-drill-workflow.css?v=20261208.1">
+<script src="shared/psj-emp.js?v=20261125"></script>
+<script src="shared/fire-drill-workflow.js?v=20261208.1"></script>
 <!--
   AC HRA 職安衛／員工關係 ac_hra_safety_v1.html（2026-11-24，Paul）
   Paul：工傷記錄、急救人員名冊、各類委員會、離職面談要放進 HRA Portal；消防演習放在合適的地方（→ 放這裡，和急救員、安衛委員會、工傷同一組；
@@ -188,7 +191,7 @@ const SEED=[
  {_kind:'drill',_k:'D|2024-12-21',date:'2024-12-21',site:'factory',prod:413,cut:16,wh:16,office:3,admin:33,total:481,time:'16:05–16:25',police:2,helpers:'Phea, Phary',evac:'≤ 1 min',src:'(Factory) VRT Fire Drill Practice.pptx (2025-01)',url:DRV('1zVPdPrjKRYPBWCEbyDPRaD2TaFKwGJ-n')},
  {_kind:'drill',_k:'D|2025-07-05',date:'2025-07-05',site:'factory',prod:342,cut:14,wh:14,office:3,admin:34,total:407,time:'16:05–16:25',police:2,helpers:'Phea, Phary',evac:'≤ 1 min',src:'VRT FIRE DRILL & EVACUATION PLAN 2025 + Practice PDF',url:DRV('1X2iOB6EhXPybPtfCHP5-d65sbYlI5wTy')},
  {_kind:'drill',_k:'D|2025-12',date:'2025-12-20',site:'factory',total:null,note:'12/09 Paul 寄出疏散計劃＋緊急應變計劃（演習前 2 週要交）；實際日期與人數待補 Plan sent 12/09 (due 2 weeks before) — actual date & headcount to fill',src:'Email: VRT Fire Drill/Emergency Practice and Training 2025-12'},
- {_kind:'drill',_k:'D|2026-06',date:'2026-06-20',site:'factory',total:null,note:'HRA 證書「Fire drill 1 year 2 time」標示已完成、下次到期 2026-12-20；日期依此推算，人數待補 HRA certificate “Fire drill 1 year 2 time” marked done, next due 2026-12-20 — date inferred, headcount to fill',src:'HRA Portal → 證書／簽證 → Fire drill',url:'ac_hra_certificate_visa_v1.html'},
+ {_kind:'drill',_k:'D|2026-06',date:'2026-06-12',site:'factory',prod:441,cut:24,wh:16,office:3,admin:34,total:518,time:'14:00–16:30',police:2,helpers:'Phea, Phary',src:'VRT Fire Drill Practice · slide 21',updatedAt:'2026-12-08T08:32:00.000Z'},
  /* 工傷 2023（Clinic 2023-10 月報 Associate work injury；不放姓名／工號／電話） */
  ...[['2023-01-06','16:40','Line 17','commute','下班途中交通事故','Traffic accident after work','CT'],['2023-01-06','16:40','Loading','commute','下班途中交通事故','Traffic accident after work','CT'],['2023-01-23','06:50','Line 9','commute','上班途中交通事故','Traffic accident on the way to work','CT'],
   ['2023-02-02','15:30','Line 15','illness','工作中昏倒','Fainted at work','Chamkar Chek'],['2023-02-25','17:00','Line 9','commute','下班途中交通事故','Traffic accident after work','CT'],['2023-03-15','14:00','Line 19','needle','車針刺到手指','Needle pierced finger','CT'],
@@ -233,7 +236,7 @@ const SEED=[
 /* ── 狀態 ── */
 let DB={recs:[],seeded:false,updatedAt:''};
 function load(){try{const v=JSON.parse(localStorage.getItem(LS)||'null');if(v&&Array.isArray(v.recs))DB=v}catch(e){}
- const idx=new Map(DB.recs.map((r,i)=>[r._k,i]));let add=0;SEED.forEach(s=>{const i=idx.get(s._k);if(i==null){DB.recs.push(JSON.parse(JSON.stringify(s)));add++}else{const c=DB.recs[i];if(c.seed&&!c.deleted&&String(c.updatedAt||'')<SEED_AT){DB.recs[i]=JSON.parse(JSON.stringify(s));add++}}});if(add)save('seed',true)}
+ const idx=new Map(DB.recs.map((r,i)=>[r._k,i]));let add=0;SEED.forEach(s=>{const i=idx.get(s._k);if(i==null){DB.recs.push(JSON.parse(JSON.stringify(s)));add++}else{const c=DB.recs[i];if(c.seed&&!c.deleted&&String(c.updatedAt||'')<s.updatedAt){DB.recs[i]=JSON.parse(JSON.stringify(s));add++}}});if(add)save('seed',true)}
 function save(reason,quiet){DB.updatedAt=nowIso();try{localStorage.setItem(LS,JSON.stringify(DB))}catch(e){console.warn(e)}
  try{if(EMBED&&window.parent!==window)window.parent.postMessage({vrtExit:'changed'},'*')}catch(e){}
  try{localStorage.setItem('ac_hra_safety_meta',JSON.stringify({count:live().length,updatedAt:DB.updatedAt}))}catch(e){}
@@ -299,14 +302,20 @@ function renderOv(){const y=selYear()==='all'?String(new Date().getFullYear()):s
 function topReason(list){const c={};list.forEach(r=>(r.reasons||[]).forEach(x=>c[x]=(c[x]||0)+1));const k=Object.keys(c).sort((a,b)=>c[b]-c[a])[0];return k?rcName(k):''}
 
 /* 🔥 消防演習 */
-function renderDrill(){const rows=live('drill').filter(r=>inYear(r.date)).sort((a,b)=>b.date.localeCompare(a.date)),nd=nextDrillDue();
+function renderDrill(){const rows=live('drill').filter(r=>inYear(r.date)&&(!window.HRAFireDrill||HRAFireDrill.inMonth(r.date))).sort((a,b)=>b.date.localeCompare(a.date)),nd=nextDrillDue();
  const done=rows.filter(r=>!r.planned),tot=done.map(drillTotal).filter(Boolean);
  let h=`<div class="cards">${kpiBtn('green',L('次數','Drills','ចំនួនដង'),done.length,selYear()==='all'?L('全部年度','All years','គ្រប់ឆ្នាំ'):selYear(),'drill')}${kpiBtn('blue',L('平均參加人數','Avg attendees','មធ្យម'),tot.length?Math.round(tot.reduce((a,b)=>a+b,0)/tot.length):'—','','drill')}${kpiBtn('purple',L('上次','Last','ចុងក្រោយ'),nd.last||'—','','drill')}${kpiBtn(nd.due&&nd.due<=today().slice(0,7)?'red':'gold',L('下次應辦','Next due','លើកក្រោយ'),nd.due||'—',L('上次＋6 個月','last + 6 months','+៦ខែ'),'drill')}${kpiBtn('gold',L('人數待補','Headcount to fill','ត្រូវបំពេញ'),rows.filter(r=>drillTotal(r)==null).length,'','drill')}</div>`;
  h+=`<div class="panel"><div class="panel-head"><h2>🔥 ${L('消防演習紀錄','Fire drill records','កំណត់ត្រាសមយុទ្ធ')}</h2><div class="toolbar"><a class="btn" href="ac_hra_certificate_visa_v1.html">🛂 ${L('消防演習證書（證書／簽證）','Fire drill certificates','វិញ្ញាបនបត្រ')}</a><a class="btn" href="../ac-audit/vrt_training_v1.html?from=hra#materials">📘 ${L('演習簡報／疏散計劃','Drill deck / evacuation plan','ឯកសារ')}</a><button class="btn primary" onclick="editDrill()">＋ ${L('新增演習','Add drill','បន្ថែម')}</button></div></div><div class="table-wrap"><table><thead><tr>
  <th>${L('日期','Date','កាលបរិច្ឆេទ')}</th><th>${L('地點','Site','ទីតាំង')}</th><th class="num">${L('生產','Prod.','ផលិត')}</th><th class="num">${L('裁剪','Cut','កាត់')}</th><th class="num">${L('倉庫','WH','ឃ្លាំង')}</th><th class="num">${L('辦公室','Office','ការិយាល័យ')}</th><th class="num">${L('管理部','Admin','រដ្ឋបាល')}</th><th class="num">${L('男','M','ប្រុស')}</th><th class="num">${L('女','F','ស្រី')}</th><th class="num">${L('合計','Total','សរុប')}</th><th>${L('疏散','Evacuation','ការជម្លៀស')}</th><th>${L('警察／協助','Police / help','ប៉ូលិស')}</th><th>${L('來源','Source','ប្រភព')}</th><th></th></tr></thead><tbody>`;
  h+=rows.map(r=>{const t=drillTotal(r);return `<tr><td class="mono"><b>${esc(r.date)}</b>${r.planned?' '+badge('b-warn',L('已排定','Planned','គ្រោងទុក')):''}</td><td>${r.site==='house'?'🏠 '+L('員工宿舍','Staff house','ផ្ទះបុគ្គលិក'):'🏭 '+L('工廠','Factory','រោងចក្រ')}</td>${['prod','cut','wh','office','admin','m','f'].map(k=>`<td class="num">${r[k]!=null&&r[k]!==''?r[k]:''}</td>`).join('')}<td class="num"><b>${t!=null?t:badge('b-warn',L('待補','To fill','ត្រូវបំពេញ'))}</b></td><td>${esc(r.evac||'')}${r.time?`<div class="src">${esc(r.time)}</div>`:''}</td><td>${r.police?'👮 '+r.police:''}${r.helpers?`<div class="src">${esc(r.helpers)}</div>`:''}</td><td class="src">${srcCell(r)}${r.note?`<div>${esc(r.note)}</div>`:''}</td><td><button class="btn sm" onclick="editDrill('${esc(r._k)}')">✏️</button></td></tr>`}).join('')||`<tr><td colspan="14" class="empty">—</td></tr>`;
  h+=`</tbody></table></div></div><p class="src">${L('來源：雲端 Fire drill practice record 2019-2021、每次的 VRT Fire Drill Practice 簡報與 PDF、2025 疏散計劃。2023 年兩次和 2025-12 雲端只有信件、沒有人數表，請 HR 補上。','Sources: Fire drill practice record 2019-2021, each VRT Fire Drill Practice deck / PDF and the 2025 evacuation plan. The two 2023 drills and 2025-12 only have e-mails in the cloud — HR to fill the headcount.','')}</p>`;
- $('view-drill').innerHTML=h}
+ $('view-drill').innerHTML='<div id="fireWorkflow"></div>'+h;
+ window.HRAFireDrill?.render($('fireWorkflow'),{L,live,put,post:postGas,toast,inYear,today,render:renderDrill,showMonth(m){
+   const y=m.slice(0,4),select=$('yearSel');
+   if(![...select.options].some(option=>option.value===y))select.append(new Option(y,y));
+   select.value=y;renderAll();
+ }});
+}
 function editDrill(k){const r=k?JSON.parse(JSON.stringify(DB.recs.find(x=>x._k===k))):{_kind:'drill',_k:'D|'+uid(''),date:today(),site:'factory'};
  form(k?L('修改消防演習','Edit fire drill','កែ'):L('新增消防演習','Add fire drill','បន្ថែម'),[['date','date',L('日期','Date','កាលបរិច្ឆេទ')],['site','sel',L('地點','Site','ទីតាំង'),[['factory',L('工廠','Factory','រោងចក្រ')],['house',L('員工宿舍','Staff house','ផ្ទះបុគ្គលិក')]]],['time','text',L('時間（例 16:05–16:25）','Time (e.g. 16:05–16:25)','ម៉ោង')],['evac','text',L('疏散時間（例 ≤ 1 min）','Evacuation time','ពេលជម្លៀស')],
   ['prod','num',L('生產人數','Production','ផលិតកម្ម')],['cut','num',L('裁剪','Cutting','កាត់')],['wh','num',L('倉庫','Warehouse','ឃ្លាំង')],['office','num',L('辦公室','Office','ការិយាល័យ')],['admin','num',L('管理部','Admin','រដ្ឋបាល')],['m','num',L('男','Male','ប្រុស')],['f','num',L('女','Female','ស្រី')],['total','num',L('合計（空白＝自動加總）','Total (blank = sum)','សរុប')],['police','num',L('外部協助（警察）人數','Police / outside helpers','ប៉ូលិស')],['helpers','text',L('VRT 協助人員','VRT helpers','អ្នកជួយ VRT')],
