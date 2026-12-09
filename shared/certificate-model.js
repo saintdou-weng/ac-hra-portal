@@ -51,7 +51,7 @@
       return Object.assign({},r,{evidence:copy(chosen.files)},chosen.revisionAt?{evidenceRevisionAt:chosen.revisionAt,evidenceEffectiveFrom:chosen.effectiveFrom||chosen.revisionAt.slice(0,7)}:{});
     });});return result;
   }
-  const fields=['category','name','department','cost','costText','costIsRate','startDate','expiryDate','renewalDate','remark','contact','status','completedForDate','renewalExpected','renewalCompleted','renewalNote','sourceFile','sourceSheet','sourceYear','sourceRank','sourceRow','highlighted','source','certificateManaged'];
+  const fields=['category','name','department','cost','costText','costIsRate','unitPrice','quantity','feeUnit','feePeople','startDate','expiryDate','renewalDate','remark','contact','status','completedForDate','renewalExpected','renewalCompleted','renewalNote','sourceFile','sourceSheet','sourceYear','sourceRank','sourceRow','highlighted','source','certificateManaged'];
   const personFields=['nameEn','nameKh','nickname','sex','dob','nationality','passport','passportExpiry','visaExpiry','joinDate','phone','visaApplyDate','visaReceivedDate','visaNumber','visaExpense','workPermitApplyDate','workPermitReceivedDate','workPermitNumber','workPermitExpense','residenceApplyDate','residenceReceivedDate','residenceExpense','residenceCertificateApplyDate','residenceCertificateExpense','status','remark','sourceFile','sourceSheet','sourceYear','sourceRank','rosterManaged','source'];
   function hash(x){let h=2166136261;for(const c of JSON.stringify(x)){h^=c.codePointAt(0);h=Math.imul(h,16777619);}return (h>>>0).toString(16);}
   function selected(x,ks){const o={};ks.forEach(k=>{if(x[k]!==undefined)o[k]=x[k];});return o;}
@@ -132,7 +132,7 @@
       }else{x={id:id('cert'),createdAt:at};state.certificates.push(x);stat.ca++;}
       Object.assign(x,selected(c,fields),{notInLatest:false,supersededBy:'',cvSchema:72,cvRevisionAt:at,updatedAt:at});
       // Keep prior evidence and online versions while making the imported dates current.
-      const importedVersion=Object.assign(selected(x,['startDate','expiryDate','renewalDate','cost','costText','costIsRate','remark']),{effectiveFrom:String(x.startDate||at).slice(0,7),updatedAt:at,source:'excel',evidence:copy(x.evidence||[])});
+      const importedVersion=Object.assign(selected(x,['startDate','expiryDate','renewalDate','cost','costText','costIsRate','unitPrice','quantity','feeUnit','feePeople','remark']),{effectiveFrom:String(x.startDate||at).slice(0,7),updatedAt:at,source:'excel',evidence:copy(x.evidence||[])});
       x.versions=x.versions||[];
       const v=x.versions.find(v=>v.effectiveFrom===importedVersion.effectiveFrom&&v.source==='excel');
       if(v)Object.assign(v,importedVersion);else x.versions.push(importedVersion);
