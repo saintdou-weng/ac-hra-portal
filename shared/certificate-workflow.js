@@ -20,6 +20,49 @@ function certificateCost(raw){
   const text=String(raw==null?'':raw).trim(),isRate=/\/|\bper\b/i.test(text);
   return {amount:isRate?null:(text===''?null:num(raw)),text,isRate};
 }
+
+/* Quantity-based certificate fees; preserve legacy fee text. */
+function cvFeeNumber(v){if(v==null||String(v).trim()==='')return null;const x=Number(String(v).replace(/,/g,''));return Number.isFinite(x)&&x>=0?x:null}
+function cvFeePeople(v){return [...new Set(String(v||'').split(/\r?\n|;/).map(x=>x.trim()).filter(Boolean))]}
+function cvFeeFields(raw,rate,quantity,unit,people){
+ const old=certificateCost(raw),p=cvFeeNumber(rate),q=cvFeeNumber(quantity),list=cvFeePeople(people);
+ if(p===null&&q===null&&!list.length)return {cost:old.amount,costText:old.text,costIsRate:old.isRate,unitPrice:null,quantity:null,feeUnit:'',feePeople:''};
+ if(p===null||q===null||!Number.isInteger(q)||q<1)throw Error('請填正確單價與數量 / Enter unit price and positive whole quantity');
+ if(list.length&&list.length!==q)throw Error('人員名單與數量不符 / Personnel list must match quantity');
+ return {cost:Math.round(p*q*100)/100,costText:old.text,costIsRate:false,unitPrice:p,quantity:q,feeUnit:unit||'person',feePeople:list.join('\n')};
+}
+function cvFeeDisplay(r,lang=LANG){
+ const p=cvFeeNumber(r.unitPrice),q=cvFeeNumber(r.quantity),unit=r.feeUnit==='item'?certificateL(lang,'項','items','មុខ'):certificateL(lang,'人','people','នាក់');
+ if(p!==null&&q!==null&&Number.isInteger(q)&&q>0)return '$'+p.toFixed(2)+' × '+q+' '+unit+' = $'+(Math.round(p*q*100)/100).toFixed(2);
+ return r.costText||(r.cost==null?'—':'$'+Number(r.cost).toFixed(2));
+}
+function cvFeePreview(){
+ const p=cvFeeNumber(val('certUnitPrice')),q=cvFeeNumber(val('certQuantity'));
+ setVal('certTotal',p!==null&&q!==null&&Number.isInteger(q)&&q>0?(Math.round(p*q*100)/100).toFixed(2):'');
+}
+function cvFeeOpen(r){
+ const raw=r.costText||'',legacy=r.costIsRate||certificateCost(raw).isRate;
+ const match=legacy&&String(raw).match(/^\s*(?:USD\s*|\$\s*)?([0-9]+(?:\.[0-9]+)?)\s*(?:USD|\$)?\s*(?:\/|per\b)/i);
+ setVal('certUnitPrice',r.unitPrice??(match?match[1]:''));setVal('certQuantity',r.quantity??'');setVal('certFeeUnit',r.feeUnit||'person');setVal('certFeePeople',r.feePeople||'');cvFeePreview();
+}
+function cvFeeRead(){
+ const raw=val('certCost'),p=val('certUnitPrice'),q=val('certQuantity'),people=val('certFeePeople');
+ if(p!==''&&q===''&&!people&&certificateCost(raw).isRate)return cvFeeFields(raw,'','','','');
+ return cvFeeFields(raw,p,q,val('certFeeUnit'),people);
+}
+async function cvFeeImportPeople(input){
+ try{
+  const f=input.files[0];if(!f)return;
+  const w=XLSX.read(await f.arrayBuffer(),{type:'array'}),rows=XLSX.utils.sheet_to_json(w.Sheets[w.SheetNames[0]],{header:1,defval:'',raw:false});
+  const idRe=/^(?:employee\s*id|emp\.?\s*(?:no\.?|id)|工號|員工編號)$/i,nameRe=/^(?:name|姓名|english name)$/i;
+  const h=rows.findIndex(a=>a.some(v=>idRe.test(String(v).trim())||nameRe.test(String(v).trim())));
+  if(h<0)throw Error('Excel needs Employee ID or Name header / Excel 需有工號或姓名欄');
+  const cols=rows[h].map(v=>String(v).trim()),i=cols.findIndex(v=>idRe.test(v)),j=cols.findIndex(v=>nameRe.test(v));
+  const seen=new Set(),out=[];for(const a of rows.slice(h+1)){const id=String(a[i]||'').trim(),name=String(a[j]||'').trim(),key=id||name;if(key&&!seen.has(key)){seen.add(key);out.push([id,name].filter(Boolean).join(' '))}}
+  if(!out.length)throw Error('No personnel / 無人員資料');
+  setVal('certFeePeople',out.join('\n'));setVal('certQuantity',out.length);setVal('certFeeUnit','person');cvFeePreview();
+ }catch(e){toast(e.message)}finally{input.value=''}
+}
 function certificateParseFlatPeople(rows,file,sheet){
   const hi=rows.findIndex(row=>row.some(c=>/^English Name$/i.test(String(c)))&&row.some(c=>/^Passport No\.?$/i.test(String(c)))&&row.some(c=>/^Employee ID$/i.test(String(c))));
   if(hi<0)return null;
@@ -61,6 +104,7 @@ function certificateRequestItem(item,due,documentType){
   if(!rec||!HRACertificateModel.current(rec)||(kind==='person'&&rec.status!=='active'))throw new Error('Item is not in the selected month: '+item.name);
   const targetDate=due||(kind==='certificate'?certificateNextDate(rec):rec[type+'Expiry'])||todayISO();
   const doc={schema:'certificate-request-v1',recordId:rec.id,documentType:type,effectiveMonth:certificateViewMonth(),name:kind==='certificate'?rec.name:[rec.nickname,rec.nameEn].filter(Boolean).join(' / '),category:rec.category||rec.department||'',employeeId:rec.employeeId||'',passport:kind==='person'?rec.passport||'':'',startDate:kind==='certificate'?rec.startDate||'':rec[type+'ReceivedDate']||'',expiryDate:kind==='certificate'?rec.expiryDate||'':rec[type+'Expiry']||'',renewalDate:kind==='certificate'?rec.renewalDate||'':'',targetDate,costText:kind==='certificate'?(rec.costText||String(rec.cost??'')):String(rec[type+'Expense']??''),costIsRate:!!rec.costIsRate,amount:rec.costIsRate?null:kind==='certificate'?rec.cost??null:rec[type+'Expense']??null,remark:rec.remark||'',sourceFile:rec.sourceFile||'',sourceSheet:rec.sourceSheet||'',sourceRow:rec.sourceRow||'',evidence:JSON.parse(JSON.stringify(CertificateEvidence.evidence(rec).filter(a=>kind==='certificate'||!a.documentType||a.documentType===type)))};
+  if(kind==='certificate'&&cvFeeNumber(rec.unitPrice)!==null&&cvFeeNumber(rec.quantity)!==null){const f=cvFeeFields(rec.costText,rec.unitPrice,rec.quantity,rec.feeUnit,rec.feePeople);Object.assign(doc,{unitPrice:f.unitPrice,quantity:f.quantity,feeUnit:f.feeUnit,feePeople:f.feePeople,amount:f.cost,costIsRate:false});}
   return {kind,id:rec.id,name:doc.name,documentType:type,targetDate,approvalKey:'CV|'+HRACertificateModel.hash([rec.id,type,targetDate,doc.expiryDate,doc.renewalDate].concat(rec.evidenceRevisionAt||doc.evidence.length?[rec.evidenceRevisionAt||'',doc.evidence.map(a=>a.id||a.url||'')]:[])),documentRequest:doc};
 }
 /* 2026-10-27 核可卡逐筆算式：證書／證件費用沒有另外的公式，重算「來源表費用欄」的數字，和送核金額相符就標 verified。
@@ -68,6 +112,7 @@ function certificateRequestItem(item,due,documentType){
 function certificateFeeCalc(d,lang){
   if(!d)return {};
   const f=v=>'$'+(Number(v)||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}),src=String(d.costText??'').trim(),l=(z,e,k)=>lang==='both'||lang==='all3'?z+' / '+e:certificateL(lang,z,e,k);
+  if(cvFeeNumber(d.unitPrice)!==null&&cvFeeNumber(d.quantity)!==null){const amt=Math.round(d.unitPrice*d.quantity*100)/100;return {calc:cvFeeDisplay(d,lang),verified:Math.abs(amt-Number(d.amount))<0.005};}
   if(d.costIsRate)return src?{calc:(l('費用為單價','Fee is a unit rate','ថ្លៃក្នុងមួយឯកតា')+'「'+src+'」'+l('，未列總額',', no total','')).slice(0,220)}:{};
   const amt=Number(d.amount)||0;if(!(amt>0))return {};
   const re=Math.round(num(src)*100)/100,ok=!!src&&Math.abs(re-amt)<=0.005;
@@ -80,7 +125,7 @@ function certificateApprovalPayload(r,actor,lang){
   const items=r.items.map(i=>{
     if(!i.documentRequest){const old=certificateRequestItem(i,i.targetDate||r.dueDate,i.documentType);Object.assign(i,old);}
     const d=i.documentRequest;
-    return {key:i.approvalKey,name:d.name,empId:d.employeeId,dept:d.category,amount:d.costIsRate?0:Number(d.amount)||0,kind:d.documentType,period:r.period||d.effectiveMonth,info:r.remark||'',documentRequest:JSON.parse(JSON.stringify(d))};
+    return {key:i.approvalKey,name:d.name,empId:d.employeeId,dept:d.category,amount:d.costIsRate?0:Number(d.amount)||0,kind:d.documentType,period:r.period||d.effectiveMonth,info:[d.quantity!=null?cvFeeDisplay(d,lang):'',d.feePeople?certificateL(lang,'人員','Personnel','បុគ្គលិក')+': '+d.feePeople.replace(/\n/g,', '):'',r.remark||''].filter(Boolean).join(' · '),quantity:d.quantity,unitPrice:d.unitPrice,documentRequest:JSON.parse(JSON.stringify(d))};
   });
   const signature=HRACertificateModel.hash(items),period=r.period||items[0].documentRequest.effectiveMonth;
   items.forEach(it=>Object.assign(it,certificateFeeCalc(it.documentRequest,lang)));/* 2026-10-27：算式在 signature 之後才加，批次編號／idempotency 不變 */
@@ -171,11 +216,11 @@ function tgReminderText(lang){
 }
 function tgApprovalText(lang){
   const requests=CertificateEvidence.requests(),out=['✅ '+certificateL(lang,'證書／證件核可申請','Certificate / Document Approval','សំណើអនុម័តឯកសារ'),certificateL(lang,'資料月份','Source month','ខែទិន្នន័យ')+'：'+certificateViewMonth()];
-  requests.forEach(r=>{out.push(r.number+' | '+r.title,certificateL(lang,'申請人','Applicant','អ្នកស្នើសុំ')+'：'+r.applicant);(r.items||[]).forEach(i=>{const d=i.documentRequest||{};out.push('• '+i.name,certificateL(lang,'到期日','Expiry','ផុតកំណត់')+'：'+(d.expiryDate||'—')+' | '+certificateL(lang,'續期日','Renewal','បន្តសុពលភាព')+'：'+(d.renewalDate||'—'),certificateL(lang,'費用／單位','Fee / basis','ថ្លៃ / ឯកតា')+'：'+(d.costText||'—'));});});
+  requests.forEach(r=>{out.push(r.number+' | '+r.title,certificateL(lang,'申請人','Applicant','អ្នកស្នើសុំ')+'：'+r.applicant);(r.items||[]).forEach(i=>{const d=i.documentRequest||{};out.push('• '+i.name,certificateL(lang,'到期日','Expiry','ផុតកំណត់')+'：'+(d.expiryDate||'—')+' | '+certificateL(lang,'續期日','Renewal','បន្តសុពលភាព')+'：'+(d.renewalDate||'—'),certificateL(lang,'費用／單位','Fee / basis','ថ្លៃ / ឯកតា')+'：'+(d.quantity!=null?cvFeeDisplay(d,lang):(d.costText||'—')));});});
   if(!requests.length){
     const q=typeof buildQuickRequest==='function'?buildQuickRequest(val('tgActor'),true):null;
     if(q){out.push(certificateL(lang,'（送出時自動建立申請單）','(request is created automatically on send)','(បង្កើតសំណើដោយស្វ័យប្រវត្តិ)'),q.title,certificateL(lang,'申請人','Applicant','អ្នកស្នើសុំ')+'：'+(q.applicant||'—')+(q.dueDate?' | '+certificateL(lang,'預計辦理','Target','កាលបរិច្ឆេទ')+'：'+q.dueDate:''),certificateL(lang,'原因','Reason','ហេតុផល')+'：'+(q.remark||'⚠️ '+certificateL(lang,'請填寫','required','ត្រូវការ')));
-      q.items.forEach(i=>{const d=i.documentRequest||{};out.push('• '+i.name,certificateL(lang,'到期日','Expiry','ផុតកំណត់')+'：'+(d.expiryDate||'—')+' | '+certificateL(lang,'續期日','Renewal','បន្តសុពលភាព')+'：'+(d.renewalDate||'—'),certificateL(lang,'費用／單位','Fee / basis','ថ្លៃ / ឯកតា')+'：'+(d.costText||'—'));});}
+      q.items.forEach(i=>{const d=i.documentRequest||{};out.push('• '+i.name,certificateL(lang,'到期日','Expiry','ផុតកំណត់')+'：'+(d.expiryDate||'—')+' | '+certificateL(lang,'續期日','Renewal','បន្តសុពលភាព')+'：'+(d.renewalDate||'—'),certificateL(lang,'費用／單位','Fee / basis','ថ្លៃ / ឯកតា')+'：'+(d.quantity!=null?cvFeeDisplay(d,lang):(d.costText||'—')));});}
     else out.push(certificateL(lang,'請先在表格勾選公司證書或外幹，再按「送出」。','Tick certificates or expats in the table, then Send.','សូមជ្រើសធាតុក្នុងតារាង រួចផ្ញើ។'));
   }
   return out.join('\n');
