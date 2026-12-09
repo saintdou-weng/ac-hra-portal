@@ -1327,13 +1327,57 @@ async function manageEvidence(date){
 const presentCaption=()=>L('PSJHR 當日打卡','PSJHR clock records','វត្តមាន PSJHR');
 const reportCaption=()=>L('演習報告','Drill report','របាយការណ៍សមយុទ្ធ');
 function personNumber(value){return value==null||value===''?'—':Number(value).toLocaleString();}
+/* 2026-12-09: derive missing drill gender split without changing source headcounts or attendance. */
+const genderNumber=v=>v==null||v===''||!Number.isInteger(Number(v))||Number(v)<0?null:Number(v);
+function genderRatio(x){
+ const m=genderNumber(x?.m),f=genderNumber(x?.f);
+ return m!=null&&f!=null&&m+f>0?m/(m+f):null;
+}
+function drillGender(record,reported,ref,nearest){
+ const clock=ref?.counted,report=ref?.report;
+ const total=genderNumber(reported)??genderNumber(clock?.present);
+ const m=genderNumber(record.m),f=genderNumber(record.f);
+ if(total==null)return {m,f,total,source:''};
+ if(m!=null&&f!=null&&m+f===total)return {m,f,total,source:reportCaption()};
+ if(m!=null&&f==null&&m<=total)return {m,f:total-m,total,source:L('依總數補差','Calculated from total','គណនាពីចំនួនសរុប')};
+ if(f!=null&&m==null&&f<=total)return {m:total-f,f,total,source:L('依總數補差','Calculated from total','គណនាពីចំនួនសរុប')};
+ if(clock&&genderNumber(clock.m)!=null&&genderNumber(clock.f)!=null&&Number(clock.m)+Number(clock.f)===total)return {m:Number(clock.m),f:Number(clock.f),total,source:presentCaption()};
+ // Existing inconsistent pairs are flagged, never silently overwritten.
+ if(m!=null&&f!=null)return {m,f,total,source:L('原始男女數與合計不符','Recorded split differs from total','ចំនួនមិនត្រូវគ្នា')};
+ const ratio=genderRatio(clock)??genderRatio(report)??nearest?.ratio;
+ if(ratio==null)return {m,f,total,source:reportCaption()};
+ const male=Math.round(total*ratio);
+ const source=genderRatio(clock)!=null||genderRatio(report)!=null?L('估算：當日出勤比例','Est. · same-day ratio','ប៉ាន់ស្មានតាមថ្ងៃ'):
+  L('估算：參考 ','Est. · ref. ','ប៉ាន់ស្មាន ') + nearest.date;
+ return {m:male,f:total-male,total,source};
+}
+const genderDayCache=new Map();
+function drillAttendanceRefs(records,items){
+ return records.filter(r=>r.site==='factory'&&!r.planned&&A.drillTotal(r)!=null&&(genderNumber(r.m)==null||genderNumber(r.f)==null)).map(r=>{
+  const ref=attendanceReference(r.date,items);
+  if(genderRatio(ref.counted)!=null||genderRatio(ref.report)!=null)return Promise.resolve(null);
+  if(!genderDayCache.has(r.date))genderDayCache.set(r.date,g.HRAFireData.attendance(r.date).catch(()=>null));
+  return genderDayCache.get(r.date).then(d=>d&&(genderRatio(d.counted)!=null||genderRatio(d.report)!=null)?{type:'attendance',date:r.date,counted:d.counted,report:d.report}:null);
+ });
+}
 function dashboardRows(items){
- return A.live('drill').filter(r=>inPeriod(r.date)).sort(byDate).map(record=>{
+ const all=A.live('drill'),refs=[];
+ for(const r of all.filter(x=>!x.planned)){
+  const ref=r.site==='factory'?attendanceReference(r.date,items):{};
+  const ratio=genderRatio(ref.counted)??genderRatio(ref.report)??genderRatio(r);
+  if(ratio!=null)refs.push({date:r.date,site:r.site,ratio});
+ }
+ for(const item of items.filter(x=>x.type==='attendance')){
+  const ratio=genderRatio(item.counted)??genderRatio(item.report);
+  if(ratio!=null)refs.push({date:item.date,site:'factory',ratio});
+ }
+ return all.filter(r=>inPeriod(r.date)).sort(byDate).map(record=>{
   const site=record.site==='house'?L('員工宿舍','Staff house','ផ្ទះបុគ្គលិក'):L('工廠','Factory','រោងចក្រ');
-  const clock=record.site==='factory'?attendanceReference(record.date,items).counted:null;
+  const ref=record.site==='factory'?attendanceReference(record.date,items):{};
+  const clock=ref.counted;
   const reported=A.drillTotal(record);
-  const main=clock?{m:clock.m,f:clock.f,total:clock.present,source:presentCaption()}:
-   {m:record.m,f:record.f,total:reported,source:reported!=null?reportCaption():''};
+  const nearest=refs.filter(x=>x.site===record.site).sort((a,b)=>Math.abs(Date.parse(a.date)-Date.parse(record.date))-Math.abs(Date.parse(b.date)-Date.parse(record.date))||b.date.localeCompare(a.date))[0];
+  const main=record.planned?{m:record.m,f:record.f,total:reported,source:reportCaption()}:drillGender(record,reported,ref,nearest);
   return {record,site,clock,reported,main};
  });
 }
@@ -1499,7 +1543,12 @@ function render(host,api){
  };
  renderDashboard(host,planRows,[]);
  const stamp=host.firstChild;
- readEvidence().then(items=>{if(stamp.isConnected)renderDashboard(host,planRows,items);}).catch(e=>{if(stamp.isConnected)A.toast(msg(e));});
+ readEvidence().then(async items=>{
+  if(!stamp.isConnected)return;
+  renderDashboard(host,planRows,items);
+  const extra=(await Promise.all(drillAttendanceRefs(A.live('drill'),items))).filter(Boolean);
+  if(stamp.isConnected&&extra.length)renderDashboard(host,planRows,items.concat(extra));
+ }).catch(e=>{if(stamp.isConnected)A.toast(msg(e));});
 }
 g.HRAFireDrill={render,attendanceCard,importPowerPoint,importWord,inMonth:date=>!month||ym(date).slice(5)===month.slice(-2)};
 })(window);
