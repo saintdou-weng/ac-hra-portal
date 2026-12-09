@@ -122,6 +122,12 @@
     if(accept)incoming.forEach(raw=>{
       const c=copy(raw);c.certificateManaged=true;
       let x=pickCertificate(state.certificates,c);
+      // Legacy imports without quantity columns must not silently reset a saved batch total.
+      if(x&&x.quantity!=null&&x.unitPrice!=null&&c.quantity===undefined){
+        if(String(c.costText||'').trim()===String(x.costText||'').trim()||!String(c.costText||'').trim()){
+          for(const k of ['cost','costText','costIsRate','unitPrice','quantity','feeUnit','feePeople'])c[k]=copy(x[k]??null);
+        }else{c.unitPrice=null;c.quantity=null;c.feeUnit='';c.feePeople='';}
+      }
       if(c.status===undefined)c.status=x?.status||'active';
       for(const k of ['completedForDate','renewalExpected','renewalCompleted','renewalNote']){
         if(c[k]===undefined&&x?.[k]!==undefined)c[k]=x[k];
