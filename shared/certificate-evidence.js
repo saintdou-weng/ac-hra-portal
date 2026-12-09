@@ -48,7 +48,7 @@ var CertificateEvidence=(function(){
       const list=kind==='person'?STATE.people:STATE.certificates,index=list.findIndex(r=>r.id===id),old=index>=0?list[index]:{},r={...old,...change,id,updatedAt:new Date().toISOString(),cvSchema:72,cvRevisionAt:new Date().toISOString()};
       if(M.hash(evidence(old))!==M.hash(M.fileList(change.evidence||[],month))){r.evidenceRevisionAt=r.updatedAt;r.evidenceEffectiveFrom=month;}
       if(kind==='certificate'){
-        r.versions=clone(old.versions||[]);const v={effectiveFrom:month,startDate:r.startDate||'',expiryDate:r.expiryDate||'',renewalDate:r.renewalDate||'',cost:r.cost,costText:r.costText,costIsRate:r.costIsRate,remark:r.remark||'',evidence:clone(r.evidence||[]),evidenceRevisionAt:r.evidenceRevisionAt||'',updatedAt:r.updatedAt};
+        r.versions=clone(old.versions||[]);const v={effectiveFrom:month,startDate:r.startDate||'',expiryDate:r.expiryDate||'',renewalDate:r.renewalDate||'',cost:r.cost,costText:r.costText,costIsRate:r.costIsRate,unitPrice:r.unitPrice,quantity:r.quantity,feeUnit:r.feeUnit,feePeople:r.feePeople,remark:r.remark||'',evidence:clone(r.evidence||[]),evidenceRevisionAt:r.evidenceRevisionAt||'',updatedAt:r.updatedAt};
         const prev=r.versions.find(x=>x.effectiveFrom===month&&x.source!=='excel');if(prev)Object.assign(prev,v);else r.versions.push(v);
       }
       if(index>=0)list[index]=r;else list.push(r);
@@ -77,13 +77,13 @@ var CertificateEvidence=(function(){
     if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)||month<M.monthAt()){toast(tr('historicalReadOnly'));return false;}
     saving=true;showLoading(L('儲存證書與附件…','Saving certificate and files…','កំពុងរក្សាទុកវិញ្ញាបនបត្រ…'));
     try{
-      const files=await upload(s,month),cost=certificateCost(val('certCost'));
+      const cost=cvFeeRead(),files=await upload(s,month);
       const prior=record('certificate',s.id,month),status=val('certStatus');
       const renewalCompleted=status==='complete'?(val('certRenewalCompleted')||
         (prior?.status==='complete'&&prior.renewalCompleted)||todayISO()):'';
       if(renewalCompleted>todayISO())throw Error(L('完成日不可晚於今天。','Completion date cannot be in the future.'));
       await commit('certificate',s.id,month,{renewalCompleted,renewalExpected:val('certRenewalExpected'),renewalNote:val('certRenewalNote'),category:val('certCategory'),name:val('certName'),department:val('certDepartment'),status,contact:val('certContact'),completedForDate:val('certCompletedFor')||
-        (status==='complete'?(prior?.expiryDate||val('certExpiry')):''),startDate:val('certStart'),expiryDate:val('certExpiry'),renewalDate:val('certRenewal'),cost:cost.amount,costText:cost.text,costIsRate:cost.isRate,remark:val('certRemark'),evidence:files},'Certificate and attachments updated');
+        (status==='complete'?(prior?.expiryDate||val('certExpiry')):''),startDate:val('certStart'),expiryDate:val('certExpiry'),renewalDate:val('certRenewal'),...cost,remark:val('certRemark'),evidence:files},'Certificate and attachments updated');
       dispose(s);delete sessions.cert;CERT_PENDING_FILES=[];saving=false;closeModal('certModal');renderAll();hideLoading();await confirmCloud();return true;
     }catch(e){toast('❌ '+L('未完成儲存，請重試：','Save incomplete; retry: ','រក្សាទុកមិនទាន់ចប់៖ ')+e.message,7000);return false;}finally{saving=false;hideLoading();renderSession('cert');}
   }
