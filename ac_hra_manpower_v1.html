@@ -2527,14 +2527,39 @@ function mpApprovalMark(status){
   cloudUpload({auto:true});
   toast(L(`已更新 ${rows.length} 筆人力核可狀態`,`Updated ${rows.length} manpower approval(s)`,`បានធ្វើបច្ចុប្បន្នភាព ${rows.length} ការអនុម័ត`),'ok');
 }
+/* 2026-12-09: position headcount, read-only PSJHR current employee roster. */
+let MP_ROSTER=null,MP_ROSTER_PENDING=null;
+function mpRosterLoad(){
+ if(MP_ROSTER_PENDING)return MP_ROSTER_PENDING;
+ MP_ROSTER_PENDING=new Promise(resolve=>{
+  try{const q=indexedDB.open('psjhr');q.onupgradeneeded=()=>{q.transaction.abort();resolve(null)};q.onerror=q.onblocked=()=>resolve(null);
+   q.onsuccess=()=>{const db=q.result;try{const t=db.transaction('kv','readonly').objectStore('kv').get('db_v1');t.onerror=()=>{db.close();resolve(null)};t.onsuccess=()=>{db.close();resolve(t.result||null)}}catch(e){db.close();resolve(null)}}}
+  catch(e){resolve(null)}
+ }).then(d=>{if(!d||!Array.isArray(d.emp)||!d.emp.length)return null;const idx=new Map((d.empdet||[]).map(x=>[String(x.emp_no).replace(/^0+(?=\d)/,''),x]));MP_ROSTER=[...new Map(d.emp.filter(x=>x.emp_no!=null).map(x=>[String(x.emp_no).replace(/^0+(?=\d)/,''),x])).values()].map(x=>{const a=idx.get(String(x.emp_no).replace(/^0+(?=\d)/,''))||{};return {status:x.status||a.status,leave:x.leave_date||a.leave_date,join:x.join_date||a.join_date,dept:a.dept_name||a.dept||x.dept_name||x.dept,group:a.group||a.section||x.group||x.section,position:a.position||a.title_name||x.position||x.title_name}});return MP_ROSTER}).finally(()=>MP_ROSTER_PENDING=null);
+ return MP_ROSTER_PENDING;
+}
+function mpRosterKey(v){return String(v||'').normalize('NFKC').toUpperCase().replace(/\b(?:LINE|L)\s*0*(\d+)\b/g,'L$1').replace(/[\s_\/.-]+/g,'')}
+function mpCurrentCount(r){
+ if(!MP_ROSTER||!r.position)return null;
+ const now=today(),p=mpRosterKey(r.position),g=mpRosterKey(r.section||r.group),d=mpRosterKey(r.dept);
+ const active=MP_ROSTER.filter(x=>/^(在職|active|working|employed|current)$/i.test(String(x.status||'').trim())&&(!x.leave||String(x.leave).slice(0,10)>now)&&(!x.join||String(x.join).slice(0,10)<=now));
+ const scope=active.filter(x=>g?mpRosterKey(x.group)===g:!!d&&mpRosterKey(x.dept)===d);
+ if(!scope.length||scope.some(x=>!x.position))return null;
+ return scope.filter(x=>mpRosterKey(x.position)===p).length;
+}
+function mpCurrentText(r){const c=mpCurrentCount(r);return c==null?'— (PSJHR not matched)':String(c)}
+function mpMovementDigest(rows,lang){
+ const groups=new Map();for(const x of rows){const r=x.r,unit=recruitmentWhere(r),why=x.kind==='resign'?String(r.reason||r.reasonCat||r.remark||'').trim():'',key=JSON.stringify([x.kind,unit,why]);if(!groups.has(key))groups.set(key,{kind:x.kind,unit,why,ids:[]});groups.get(key).ids.push(r.empId||'—')}
+ return [...groups.values()].map(g=>(g.kind==='resign'?'🔴 ':'🟢 ')+esc(g.unit)+' · '+g.ids.length+' · '+esc(g.ids.join(', '))+(g.why?' · '+esc(g.why):'')).join('\n');
+}
 function mpApprovalItems(rows){
   return rows.map(r=>{
     const dept=r.dept||'—',section=r.section||r.group||'—',position=r.position||'—';
     const label=planFullLabel(r)||L('未分類','Unclassified','មិនបានបែងចែក');
     const p=planProgress(r);
     return {key:mpApprovalKey(r),kind:'manpower',id:r._k||'',name:label,dept,group:section,position,
-      required:n(r.required),filled:n(p.filled),resigned:n(p.resigned),gap:n(p.gap),completion:n(p.rate),conditions:planConditions(r,'both'),requestReason:planReason(r,'both'),
-      period:r.period||ymFromDate(r.snapshotDate)||'',info:`${L('需求','Required','ត្រូវការ')} ${fmt(r.required)} · ${L('已入職／完成','Joined / filled','បានចូល / បំពេញ')} ${fmt(p.filled)} · ${L('已離職','Resigned','បានចាកចេញ')} ${fmt(p.resigned)} · ${L('完成度','Completion','កម្រិតបំពេញ')} ${pct(p.rate)} · ${L('缺口','Gap','ចន្លោះ')} ${fmt(p.gap)} · ${L('條件','Conditions','លក្ខខណ្ឌ')} ${planConditions(r,'both')} · ${L('原因','Reason','មូលហេតុ')} ${planReason(r,'both')}`,
+      required:n(r.required),filled:n(p.filled),resigned:n(p.resigned),gap:n(p.gap),completion:n(p.rate),conditions:planConditions(r,'both'),requestReason:planReason(r,'both'),currentHeadcount:mpCurrentCount(r),
+      period:r.period||ymFromDate(r.snapshotDate)||'',info:`${L('原因','Reason','មូលហេតុ')} ${planReason(r,'both')} · ${L('現職人數','Current headcount','ចំនួនបច្ចុប្បន្ន')} ${mpCurrentText(r)} · ${L('需求','Required','ត្រូវការ')} ${fmt(r.required)} · ${L('已入職／完成','Joined / filled','បានចូល / បំពេញ')} ${fmt(p.filled)} · ${L('已離職','Resigned','បានចាកចេញ')} ${fmt(p.resigned)} · ${L('完成度','Completion','កម្រិតបំពេញ')} ${pct(p.rate)} · ${L('缺口','Gap','ចន្លោះ')} ${fmt(p.gap)} · ${L('條件','Conditions','លក្ខខណ្ឌ')} ${planConditions(r,'both')}`,
       amount:0,decision:mpApprovalStatus(r),note:(MP_DEC[mpApprovalKey(r)]||{}).note||''};
   });
 }
@@ -3431,7 +3456,7 @@ function movementOnboardingApprovalItems(rows){
   return (rows||[]).map(x=>{const r=x.r,isJoin=x.kind==='join',date=String(x.date||'').slice(0,10),key=`${isJoin?'J':'R'}|${r.empId||''}|${date}`;
     const jr=isJoin?r:(DB.joins.filter(j=>String(j.empId||'')===String(r.empId||'')&&(!date||String(j.joinDate||'')<=date)).sort((a,b)=>String(b.joinDate||'').localeCompare(String(a.joinDate||'')))[0]||{}),joinDate=r.joinDate||jr.joinDate||'';
     return{key,kind:x.kind,id:r.empId||'',name:r.name||'—',dept:r.dept||'—',group:r.section||'—',position:r.position||'—',gender:r.gender||'',age:n(r.age)||'',days:n(r.workingDays)||0,period:date,date,joinDate,resignDate:r.resignDate||'',amount:0,
-    info:`${isJoin?tgBi('入職','Join','both'):tgBi('離職','Resign','both')} ${date||'—'}${joinDate&&!isJoin?` · ${tgBi('入職日','Join date','both')} ${joinDate}`:''}${!isJoin&&r.reason?` · ${tgBi('原因','Reason','both')} ${r.reason}`:''}${r.remark?` · ${tgBi('備註','Remark','both')} ${r.remark}`:''}`};
+    reason:!isJoin?(r.reason||r.reasonCat||r.remark||''):'',info:`${!isJoin&&(r.reason||r.reasonCat||r.remark)?tgBi('原因','Reason','both')+' '+(r.reason||r.reasonCat||r.remark)+' · ':''}${isJoin?tgBi('入職','Join','both'):tgBi('離職','Resign','both')} ${date||'—'}${joinDate&&!isJoin?` · ${tgBi('入職日','Join date','both')} ${joinDate}`:''}${!isJoin&&r.reason?` · ${tgBi('原因','Reason','both')} ${r.reason}`:''}${r.remark?` · ${tgBi('備註','Remark','both')} ${r.remark}`:''}`};
   });
 }
 async function submitMovementToOnboardingApproval(rows,period){
@@ -3462,11 +3487,13 @@ function buildTelegramHtml(){
     t+=`${tone(rq,ac)} <b>${B('需求','Required')} ${fmt(rq)}</b> · ${B('已補','Filled')} <b>${fmt(ac)}</b> · ${B('尚缺','Gap')} <b>${fmt(gp)}</b> · ${pct(m.fillRate)}\n${bar(rq,ac)}\n`;
     /* 2026-11-13：已補是 0 而且這段期間根本沒有入職名單時，直接講原因，不要讓人以為真的一個都沒補 */
     if(rq>0&&ac===0&&!DB.joins.some(r=>inState(r.joinDate,state))){const lastJ=DB.joins.map(r=>String(r.joinDate||'')).filter(Boolean).sort().pop()||'—';t+=`⚠️ ${B('這段期間沒有匯入入職名單（最後一筆 '+lastJ+'），所以「已補」算不出來','No join list imported for this period (last record '+lastJ+'), so “Filled” cannot be calculated')}\n`;}
+    const reqRows=latestPlanRows(plansForState(state,true));for(const r of reqRows){t+=`• ${esc(planFullLabel(r))} · ${B('現有','Current')} ${esc(mpCurrentText(r))} · ${B('需求','Need')} ${fmt(r.required)} · ${B('原因','Reason')} ${esc(planReason(r,lang))}\n`;}
     checked++;if(Math.abs((rq-ac)-gp)>=0.5)chkBad.push(`${B('需求','Required')} ${fmt(rq)} − ${B('已補','Filled')} ${fmt(ac)} = ${fmt(rq-ac)} ≠ ${B('尚缺','Gap')} ${fmt(gp)}`);
   }
   if(el('tgMovement').checked){
     const nn=n(m.joined)-n(m.resigned);
     t+=`🔄 ${B('入','Join')} <b>+${fmt(m.joined)}</b> · ${B('離','Resign')} <b>−${fmt(m.resigned)}</b> · ${B('淨','Net')} <b>${m.net>0?'+':''}${fmt(m.net)}</b> · ${B('流動率','Turnover')} ${m.avgActual?pct(m.turnover):'— '+B('（缺在職人數）','(no headcount)')}\n`;
+    const moves=movementRowsForState(state);if(moves.length)t+=mpMovementDigest(moves,lang)+'\n';
     checked++;if(Math.abs(nn-n(m.net))>=0.5)chkBad.push(`${B('入','Join')} ${fmt(m.joined)} − ${B('離','Resign')} ${fmt(m.resigned)} = ${fmt(nn)} ≠ ${B('淨','Net')} ${fmt(m.net)}`);
   }
   if(el('tgDept').checked&&el('tgPlan').checked){
@@ -3484,6 +3511,7 @@ function buildTelegramHtml(){
   return t.trim();
 }
 function openTelegram(){
+  mpRosterLoad().then(()=>{if(el('tgModal').classList.contains('open'))previewTelegram()});
   const mode=currentState().mode==='all'?'month':currentState().mode;
   el('tgMode').value=mode;el('tgLanguage').value=LANG==='km'?'en':LANG;/* 2026-10-28：預設用目前介面語言（人力摘要還沒有高棉文翻譯，高棉介面先用英文） */el('tgModal').classList.add('open');populateTgPeriods();applyLang();
 }
@@ -3505,7 +3533,7 @@ function telegramApprovalItems(){
 }
 function buildManpowerApprovalHtml(){
   const state=tgPeriodState(),lang=el('tgLanguage').value,label=el('tgPeriod').value||pLabel(state);let t=`📋 <b>${tgBi('人力／招募審查','Manpower / Recruitment review',lang)}</b>\n━━━━━━━━━━━━━━━━\n📌 <b>${tgBi('核可總覽','Approval Overview',lang)}</b>\n└ ${tgBi('期間','Period',lang)} │ ${esc(label)}\n`;let sectionCount=0;
-  if(el('tgPlan').checked){const rows=telegramApprovalRows();sectionCount++;t+=`\n🏭 <b>${tgBi('人力需求','Manpower requisitions',lang)}</b>\n`;if(!rows.length)t+=`└ ✅ ${tgBi('本期沒有新的待核需求','No new pending manpower requests',lang)}\n`;else{t+=`└ ${tgBi('需求筆數','Requests',lang)} │ <b>${rows.length}</b>\n`;rows.slice(0,16).forEach((r,i)=>{const p=planProgress(r),label2=planFullLabel(r);t+=`┌ ⏳ <b>#${i+1} ${esc(label2)}</b>\n├ ${tgBi('需求','Required',lang)} │ ${fmt(r.required)}\n├ ${tgBi('已入職／完成','Joined / filled',lang)} │ ${fmt(p.filled)}\n├ ${tgBi('缺口','Gap',lang)} │ ${fmt(p.gap)}\n├ ${tgBi('完成度','Completion',lang)} │ ${pct(p.rate)}\n├ ${tgBi('條件','Conditions',lang)} │ ${esc(planConditions(r,lang))}\n└ ${tgBi('原因','Reason',lang)} │ ${esc(planReason(r,lang))}\n`;});if(rows.length>16)t+=`· … +${rows.length-16}\n`;}}
+  if(el('tgPlan').checked){const rows=telegramApprovalRows();sectionCount++;t+=`\n🏭 <b>${tgBi('人力需求','Manpower requisitions',lang)}</b>\n`;if(!rows.length)t+=`└ ✅ ${tgBi('本期沒有新的待核需求','No new pending manpower requests',lang)}\n`;else{t+=`└ ${tgBi('需求筆數','Requests',lang)} │ <b>${rows.length}</b>\n`;rows.slice(0,16).forEach((r,i)=>{const p=planProgress(r),label2=planFullLabel(r);t+=`┌ ⏳ <b>#${i+1} ${esc(label2)}</b>\n├ ${tgBi('需求','Required',lang)} │ ${fmt(r.required)} · ${tgBi('現職人數','Current headcount',lang)} ${esc(mpCurrentText(r))}\n├ ${tgBi('已入職／完成','Joined / filled',lang)} │ ${fmt(p.filled)}\n├ ${tgBi('缺口','Gap',lang)} │ ${fmt(p.gap)}\n├ ${tgBi('完成度','Completion',lang)} │ ${pct(p.rate)}\n├ ${tgBi('條件','Conditions',lang)} │ ${esc(planConditions(r,lang))}\n└ ${tgBi('原因','Reason',lang)} │ ${esc(planReason(r,lang))}\n`;});if(rows.length>16)t+=`· … +${rows.length-16}\n`;}}
   if(el('tgRecruit').checked){sectionCount++;const onlyRecruit=!el('tgPlan').checked&&!el('tgMovement').checked;t+=buildRecruitmentSummaryHtml(state,lang,el('tgDept').checked,onlyRecruit?18:8);}
   if(el('tgMovement').checked){sectionCount++;const rows=movementRowsForState(state),joins=rows.filter(x=>x.kind==='join').length,resigns=rows.length-joins,limit=!el('tgPlan').checked&&!el('tgRecruit').checked?18:8;t+=`\n⇄ <b>${tgBi('入離職','Join / Resign',lang)}</b>\n├ ${tgBi('入職','Joined',lang)} │ <b>${fmt(joins)}</b>\n├ ${tgBi('離職','Resigned',lang)} │ <b>${fmt(resigns)}</b>\n└ ${tgBi('淨增減','Net',lang)} │ ${joins-resigns>0?'+':''}${fmt(joins-resigns)}\n`;if(rows.length){t+=`<b>${tgBi('人員明細','People details',lang)}</b>\n`;rows.slice(0,limit).forEach((x,i)=>{const r=x.r;t+=`┌ <b>#${i+1} ${esc(r.name||'—')}</b>\n├ ${tgBi('類型','Type',lang)} │ ${x.kind==='join'?tgBi('入職','Join',lang):tgBi('離職','Resign',lang)}\n├ ${tgBi('工號','ID',lang)} │ ${esc(r.empId||'—')}\n├ ${tgBi('部門／組別／職位','Dept / Section / Position',lang)} │ ${esc(recruitmentWhere(r))}\n├ ${tgBi('日期','Date',lang)} │ ${esc(x.date||'—')}\n└ ${tgBi('原因','Reason',lang)} │ ${x.kind==='resign'?esc(r.reason||'—'):'—'}\n`;});if(rows.length>limit)t+=`· … +${rows.length-limit}\n`;}}
   if(!sectionCount)t+=`⚠️ ${tgBi('請至少勾選一個摘要項目','Select at least one summary section',lang)}\n`;const itemCount=telegramApprovalItems().length;t+=`\n📌 ${tgBi('本次可送審明細','Reviewable records',lang)} │ <b>${fmt(itemCount)}</b>\n`;t+=`${tgBi('每筆都可核可或退件；已在待核或已完成的同一筆資料不會重發。','Each record can be approved or rejected; identical pending or completed records are not resent.',lang)}`;return t;
@@ -3550,10 +3578,12 @@ async function submitManpowerApprovalItems(items,periodOverride,scopeOverride){
   }catch(e){toast(e.message,'err');return false}
 }
 async function submitManpowerApprovalRows(rows,periodOverride){
+  await mpRosterLoad();
   rows=(rows||[]).filter(Boolean);
   return submitManpowerApprovalItems(mpApprovalItems(rows),periodOverride,'plan');
 }
 async function sendTelegram(){
+  await mpRosterLoad();
   const url=gasUrl();if(!url){closeModal('tgModal');goTab('settings');toast(L('請先設定 GAS URL','Set GAS URL first','កំណត់ GAS URL'),'warn');return}
   previewTelegram();if(!LAST_TG_HTML)return;
   const btn=el('tgSendBtn');btn.disabled=true;btn.textContent=L('傳送中…','Sending…','កំពុងផ្ញើ…');
