@@ -2622,7 +2622,12 @@ function resignBlock(R,p,bi){
   var tks=Object.keys(RESIGN_TYPES).filter(function(k){return tc[k];});
   if(tks.length)t+='📋 '+tks.map(function(k){return esc(BL(RESIGN_TYPES[k][0],RESIGN_TYPES[k][1],'',bi))+' '+tc[k];}).join(' · ')+'\n';
   if(R.length)t+='🏢 <b>'+esc(BL('各部門','By department','តាមផ្នែក',bi))+'</b> · '+esc(BL('人數／結算／單位','headcount / settlement / unit','ចំនួន / ប្រាក់',bi))+'\n'+obTable_(dm,function(k){return [dm[k].n,dm[k].amt>0?'$'+fmt(dm[k].amt):'—'];});
-  if(R.length)t+='❓ '+obLine_(rc,function(k){return esc(BL(REASON_ZH[k]||k,k,REASON_KM[k]||'',bi))+' '+rc[k];},8)+'\n';
+  if(R.length){
+    var reasonGroups=new Map();
+    R.forEach(function(r){var unit=obDeptKey_(lineOf(r)||r.dept),cat=r.reasonCat||'',raw=String(r.reason||'').trim(),reason=raw&&raw!==cat?raw:(cat?BL(REASON_ZH[cat]||cat,cat,REASON_KM[cat]||'',bi):'');
+      if(!reason)return;var k=JSON.stringify([unit,reason]);if(!reasonGroups.has(k))reasonGroups.set(k,{unit:unit,reason:reason,ids:[]});reasonGroups.get(k).ids.push(r.empId||'—');});
+    if(reasonGroups.size)t+='❓ <b>'+esc(BL('離職原因／工號','Reasons / IDs','មូលហេតុ / លេខកូដ',bi))+'</b>\n'+Array.from(reasonGroups.values()).map(function(g){return '• '+esc(g.unit)+' · '+esc(g.reason)+' · '+g.ids.length+' · '+esc(g.ids.join(', '));}).join('\n')+'\n';
+  }
   return t;
 }
 /* 2026-11-12 Paul：金額核對三色。🟢 重算吻合（差 ≤ $0.05）＝「經計算核對正確」；🟡 差一點點（≤ $1.00）或沒有明細可重算；🔴 差距過大（> $1.00），標出差在哪。 */
@@ -2746,12 +2751,12 @@ function buildApprovalItems(p,scope){
          這裡帶完整日期而不是月份，群組訊息才看得出誰是哪天離職。
          GAS 的免核可判斷取前 7 碼，帶完整日期不影響。 */
       period:(String(r.resignDate||'').slice(0,10)||monthOfKey(p)), date:r.resignDate, joinDate:jd, type:r.resignType,
-      info:((jd?L('入職日 Join ','Join date ')+String(jd).slice(0,10)+' · ':'')+(REASON_ZH[r.reasonCat]||r.reasonCat||r.reason||'')
+      info:((jd?L('入職日 Join ','Join date ')+String(jd).slice(0,10)+' · ':'')+(r.reason||REASON_ZH[r.reasonCat]||r.reasonCat||'')
             +(r.resignDate?((REASON_ZH[r.reasonCat]||r.reasonCat||r.reason?' · ':'')
               +L('離職日 ','Resigned ')+String(r.resignDate).slice(0,10)):'')
             +(r.settleDate&&String(r.settleDate).slice(0,10)!==String(r.resignDate).slice(0,10)
               ?(' · '+L('結算 ','Settled ')+String(r.settleDate).slice(0,10)):'')),
-      reason:r.reasonCat||r.reason, amount:+r.amount||0,
+      reason:r.reason||r.reasonCat||'', reasonCategory:r.reasonCat||'', amount:+r.amount||0,
       /* v73: 結算金額逐筆重算結果，群組卡片據此寫「金額已核算正確」 */
       verified:(+r.amount>0)?!!r.settleVerified:undefined, calc:r.settleCalc||'',
       decision:x.d||'',note:x.note||''});
