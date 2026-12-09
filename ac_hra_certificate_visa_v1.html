@@ -8,19 +8,19 @@
 <link rel="preload" as="script" href="shared/hra-smart-sync.js?v=49">
 <link rel="preload" as="script" href="shared/telegram-evidence.js?v=45">
 <link rel="preload" as="script" href="shared/hra-auto-sync.js?v=49">
-<link rel="preload" as="script" href="shared/certificate-model.js?v=77">
-<link rel="preload" as="script" href="shared/certificate-workflow.js?v=83">
+<link rel="preload" as="script" href="shared/certificate-model.js?v=78">
+<link rel="preload" as="script" href="shared/certificate-workflow.js?v=84">
 <link rel="preload" as="script" href="shared/hra-attachments.js?v=45">
-<link rel="preload" as="script" href="shared/certificate-evidence.js?v=78">
+<link rel="preload" as="script" href="shared/certificate-evidence.js?v=79">
 <link rel="preload" as="script" href="shared/xlsx.full.min.js?v=0.18.5">
 <script type="text/x-ac-after-storage" src="shared/cloud-guard.js?v=2"></script>
 <script type="text/x-ac-after-storage" src="shared/hra-smart-sync.js?v=49"></script>
 <script type="text/x-ac-after-storage" src="shared/telegram-evidence.js?v=45"></script>
 <script type="text/x-ac-after-storage" src="shared/hra-auto-sync.js?v=49"></script>
-<script type="text/x-ac-after-storage" src="shared/certificate-model.js?v=77"></script>
-<script type="text/x-ac-after-storage" src="shared/certificate-workflow.js?v=83"></script>
+<script type="text/x-ac-after-storage" src="shared/certificate-model.js?v=78"></script>
+<script type="text/x-ac-after-storage" src="shared/certificate-workflow.js?v=84"></script>
 <script type="text/x-ac-after-storage" src="shared/hra-attachments.js?v=45"></script>
-<script type="text/x-ac-after-storage" src="shared/certificate-evidence.js?v=78"></script>
+<script type="text/x-ac-after-storage" src="shared/certificate-evidence.js?v=79"></script>
 <script src="shared/card-viewer.js?v=3"></script>
 <link rel="stylesheet" href="shared/certificate-evidence.css?v=76">
 <title>AC HRA Certificate &amp; Visa</title>
@@ -384,7 +384,12 @@ tbody tr:hover{background:#f7fbfe}.row-click{cursor:pointer}.muted{color:var(--m
         <div class="field"><label data-i18n="category">分類</label><input id="certCategory" required></div>
         <div class="field"><label data-i18n="certificate">證書／項目</label><input id="certName" required></div>
         <div class="field"><label data-i18n="department">部門</label><input id="certDepartment"></div>
-        <div class="field"><label data-i18n="cost">費用</label><input id="certCost"></div>
+        <div class="field"><label data-i18n="cost">費用</label><input id="certCost" placeholder="Original fee / 原始費用"></div>
+<div class="field"><label>單價 Unit price (USD)</label><input id="certUnitPrice" type="number" min="0" step="0.01" oninput="cvFeePreview()" placeholder="135"></div>
+<div class="field"><label>數量 Quantity</label><input id="certQuantity" type="number" min="1" step="1" oninput="cvFeePreview()" placeholder="3"></div>
+<div class="field"><label>單位 Unit</label><select id="certFeeUnit"><option value="person">人 Person</option><option value="item">項 Item</option></select></div>
+<div class="field"><label>總金額 Total (USD)</label><input id="certTotal" readonly placeholder="Unit price × quantity"></div>
+<div class="field" style="grid-column:1/-1"><label>工號／姓名 Personnel (optional) · 每行一人 / One per line</label><textarea id="certFeePeople" rows="3" placeholder="Employee ID / Name"></textarea><label>Excel 人員名單 / Import personnel (.xlsx)</label><input type="file" accept=".xlsx,.xls,.csv" onchange="cvFeeImportPeople(this)"><small>僅填固定費用時，單價與數量可留空；名單有填時須與人數一致。 / For a flat fee, leave unit price and quantity blank.</small></div>
         <div class="field"><label data-i18n="startDate">開始日</label><input id="certStart" type="date"></div>
         <div class="field"><label data-i18n="expiryDate">到期日</label><input id="certExpiry" type="date"></div>
         <div class="field"><label data-i18n="renewalDate">續期日</label><input id="certRenewal" type="date"></div>
@@ -722,7 +727,7 @@ function jumpToPeriod(k){const a=k.split('-').map(Number);PERIOD_ANCHOR=new Date
 function renderCertificates(){
   const q=norm(document.getElementById('certSearch').value),dep=document.getElementById('certDept').value;
   const rows=certificatesForMonth().filter(c=>certificateInView(c)&&(!q||norm([c.category,c.name,c.contact,c.remark].join(' ')).includes(q))&&(!dep||(c.department||c.category)===dep)).sort((a,b)=>String(a.renewalDate||a.expiryDate||'9999').localeCompare(String(b.renewalDate||b.expiryDate||'9999')));
-  document.getElementById('certBody').innerHTML=rows.length?rows.map(c=>`<tr class="${c.highlighted?'source-highlight':''}"><td><input class="check" type="checkbox" ${selectedCerts.has(c.id)?'checked':''} onchange="selectItem('certificate','${c.id}',this.checked)"></td><td>${esc(c.category)}</td><td><b>${esc(c.name)}</b><br><span class="muted">${esc(c.contact||'')}</span></td><td>${esc(c.department||c.category||tr('unknown'))}</td><td>${fmtDate(c.startDate)}</td><td>${fmtDate(c.expiryDate)}</td><td>${fmtDate(c.renewalDate)}</td><td class="money">${esc(c.costText||money(c.cost))}</td><td>${badge(HRACertificateModel.current(c)?(c.status||'active'):'not_in_latest')}</td><td>${CertificateEvidence.cell(c,'certificate')}</td><td><button class="btn small" onclick="openCertForm('${c.id}')">${tr('edit')}</button><button class="btn small red" onclick="deleteCertificate('${c.id}')">${tr('delete')}</button></td></tr>`).join(''):emptyRow(11)
+  document.getElementById('certBody').innerHTML=rows.length?rows.map(c=>`<tr class="${c.highlighted?'source-highlight':''}"><td><input class="check" type="checkbox" ${selectedCerts.has(c.id)?'checked':''} onchange="selectItem('certificate','${c.id}',this.checked)"></td><td>${esc(c.category)}</td><td><b>${esc(c.name)}</b><br><span class="muted">${esc(c.contact||'')}</span></td><td>${esc(c.department||c.category||tr('unknown'))}</td><td>${fmtDate(c.startDate)}</td><td>${fmtDate(c.expiryDate)}</td><td>${fmtDate(c.renewalDate)}</td><td class="money">${esc(cvFeeDisplay(c))}</td><td>${badge(HRACertificateModel.current(c)?(c.status||'active'):'not_in_latest')}</td><td>${CertificateEvidence.cell(c,'certificate')}</td><td><button class="btn small" onclick="openCertForm('${c.id}')">${tr('edit')}</button><button class="btn small red" onclick="deleteCertificate('${c.id}')">${tr('delete')}</button></td></tr>`).join(''):emptyRow(11)
 }
 function renderPeople(){
   const q=norm(document.getElementById('peopleSearch').value),dep=document.getElementById('peopleDept').value,st=document.getElementById('peopleStatus').value;
@@ -751,7 +756,7 @@ function certDaysTxt(d){return d<0?tr('daysOverdue',{n:Math.abs(d)}):d===0?tr('t
 function certToneOf(st){return st==='expired'?'red':st==='due'?'amber':st==='complete'?'green':'blue'}
 function certPill(st,txt){return `<span class="hc-pill ${certToneOf(st)}">${esc(txt)}</span>`}
 function certRecFields(r,kind){if(!r)return [];if(kind==='person')return [[tr('employeeId'),esc(r.employeeId||'—')],[tr('department'),esc(r.department||'—')],[tr('name'),esc([r.nickname,r.nameEn,r.nameKh].filter(Boolean).join(' / ')||'—'),1],[tr('passport'),esc(r.passport||'—')],[tr('passportExpiry'),fmtDate(r.passportExpiry)],[tr('visaExpiry'),fmtDate(r.visaExpiry)],[tr('workPermitExpiry'),fmtDate(r.workPermitExpiry)],[tr('residenceExpiry'),fmtDate(r.residenceExpiry)],[tr('status'),badge(r.status||'active')]];
-  return [[tr('category'),esc(r.category||'—')],[tr('department'),r.department&&r.department!==r.category?esc(r.department):''],[tr('startDate'),fmtDate(r.startDate)],[tr('expiryDate'),fmtDate(r.expiryDate)],[tr('renewalDate'),fmtDate(r.renewalDate)],[tr('cost'),esc(r.costText||money(r.cost))],[certCL('聯絡','Contact'),esc(r.contact||'—')],[tr('status'),badge(HRACertificateModel.current(r)?(r.status||'active'):'not_in_latest')],[certCL('備註','Remark'),esc(r.remark||''),1]]}
+  return [[tr('category'),esc(r.category||'—')],[tr('department'),r.department&&r.department!==r.category?esc(r.department):''],[tr('startDate'),fmtDate(r.startDate)],[tr('expiryDate'),fmtDate(r.expiryDate)],[tr('renewalDate'),fmtDate(r.renewalDate)],[tr('cost'),esc(cvFeeDisplay(r))],[certCL('聯絡','Contact'),esc(r.contact||'—')],[tr('status'),badge(HRACertificateModel.current(r)?(r.status||'active'):'not_in_latest')],[certCL('備註','Remark'),esc(r.remark||''),1]]}
 function certRecActions(r,kind){if(!r)return [];return kind==='person'?[[tr('edit'),x=>openPersonForm(r.id),'pri'],[certCL('📎 照片／附件','📎 Photos / files'),x=>CertificateEvidence.openGallery('person',r.id)]]:[[tr('edit'),x=>openCertForm(r.id),'pri'],[certCL('📎 照片／附件','📎 Photos / files'),x=>CertificateEvidence.openGallery('certificate',r.id)]]}
 function certEvCfg(id,group,empty){return{id,L:certCL,empty:tr(empty||'noEvents'),
   icon:e=>e.kind==='person'?'🛂':'📜',photos:e=>certPhotos(certRec(e)),
@@ -826,7 +831,7 @@ function parseCertificate(rows,file,sheet,ws){
     iCat=flat?idx(/^(CATEGORY|類別)$/,1):idx(/CERTIFICATE|證書/,1),
     iName=flat?idx(/CERTIFICATE|證書|^(NAME|名稱)$/,2):idx(/^(?:CERTIFICATE NAME|證書名稱|NAME|名稱)$/,
       /(?:PRICE|EXPIR|到期|費用|STATUS|START)/.test(h[iCat+1]||'')?iCat:iCat+1),
-    iCost=idx(/PRICE|^COST|費用/,h.length>=9?3:-1),iDept=idx(/^DEPARTMENT$|部門/,-1),
+    iCost=idx(/^(?:PRICE|COST|費用)$/,h.length>=9?3:-1),iUnitPrice=idx(/^UNIT PRICE$|^單價$/,-1),iQuantity=idx(/^QUANTITY$|^QTY$|^數量$|^人數$/,-1),iFeeUnit=idx(/^FEE UNIT$|^單位$/,-1),iFeePeople=idx(/^PERSONNEL$|^人員名單$/,-1),iDept=idx(/^DEPARTMENT$|部門/,-1),
     iStatus=idx(/^STATUS$|狀態/,-1),iStart=idx(/START|開始/,-1),iExp=idx(/EXPIR|^EXP\.?$|到期|有效期限/,-1),
     iRenew=idx(/^(?:RENEW(?:AL)?(?: DATE)?|續期日|續辦日)$/,-1),iRemark=idx(/^(?:REMARKS?|備註)$/,-1),iContact=idx(/CONT|聯絡/,-1),
     iExpected=idx(/EXPECTED.*(?:COMPLET|DATE)|預計完成/,-1),
@@ -839,7 +844,7 @@ function parseCertificate(rows,file,sheet,ws){
     const name=clean(row[iName])||cat;if(!name||(!current&&name===cat))continue;
     const remark=clean(row[iRemark]);const expiry=isoDate(row[iExp]),renewal=isoDate(row[iRenew]);
     out.push({
-      id:'',category:current||name,name,department:iDept>=0?clean(row[iDept]):current||'',cost:certificateCost(row[iCost]).amount,costText:certificateCost(row[iCost]).text,costIsRate:certificateCost(row[iCost]).isRate,
+      id:'',category:current||name,name,department:iDept>=0?clean(row[iDept]):current||'',...(iUnitPrice>=0&&iQuantity>=0&&(clean(row[iUnitPrice])!==''||clean(row[iQuantity])!=='')?cvFeeFields(row[iCost],row[iUnitPrice],row[iQuantity],row[iFeeUnit],row[iFeePeople]):{cost:certificateCost(row[iCost]).amount,costText:certificateCost(row[iCost]).text,costIsRate:certificateCost(row[iCost]).isRate}),
       startDate:isoDate(row[iStart]),expiryDate:expiry,renewalDate:renewal,remark,contact:clean(row[iContact]),
       ...(clean(row[iStatus])||sourceStatus(remark)!=='active'?{status:sourceStatus(clean(row[iStatus])||remark)}:{}),
       ...(iExpected>=0?{renewalExpected:isoDate(row[iExpected])}:{}),
@@ -957,7 +962,7 @@ function previewCertEvidence(files){CertificateEvidence.add(files,'cert');docume
 function openCertForm(id=''){
   if(!certificateCanEdit())return;
   document.getElementById('certForm').reset();CERT_PENDING_FILES=[];const c=certificatesForMonth().find(x=>x.id===id)||{}, v=certCurrentVersion(c);
-  setVal('certId',c.id);setVal('certCategory',c.category);setVal('certName',c.name);setVal('certDepartment',c.department);setVal('certCost',v.costText??c.costText??v.cost??c.cost);setVal('certStart',v.startDate||c.startDate);setVal('certExpiry',v.expiryDate||c.expiryDate);setVal('certRenewal',v.renewalDate||c.renewalDate);setVal('certEffectiveFrom',certificateViewMonth());setVal('certStatus',c.status||'active');setVal('certContact',c.contact);setVal('certCompletedFor',c.completedForDate);setVal('certRenewalExpected',c.renewalExpected);setVal('certRenewalCompleted',c.renewalCompleted);setVal('certRenewalNote',c.renewalNote);setVal('certRemark',v.remark??c.remark);renderCertVersionUI(c);openModal('certModal')
+  setVal('certId',c.id);setVal('certCategory',c.category);setVal('certName',c.name);setVal('certDepartment',c.department);setVal('certCost',v.costText??c.costText??v.cost??c.cost);cvFeeOpen({...c,...v});setVal('certStart',v.startDate||c.startDate);setVal('certExpiry',v.expiryDate||c.expiryDate);setVal('certRenewal',v.renewalDate||c.renewalDate);setVal('certEffectiveFrom',certificateViewMonth());setVal('certStatus',c.status||'active');setVal('certContact',c.contact);setVal('certCompletedFor',c.completedForDate);setVal('certRenewalExpected',c.renewalExpected);setVal('certRenewalCompleted',c.renewalCompleted);setVal('certRenewalNote',c.renewalNote);setVal('certRemark',v.remark??c.remark);renderCertVersionUI(c);openModal('certModal')
 }
 async function saveCertificate(e){return CertificateEvidence.saveCertificate(e);}
 async function deleteCertificate(id){if(!certificateCanEdit())return;HRACertificateModel.baseline(STATE,new Date().toISOString());if(!confirm(tr('confirmDelete')))return;STATE.certificates=STATE.certificates.filter(x=>x.id!==id);selectedCerts.delete(id);saveCertificateRevision('Certificate removed');await persist('record-deleted');renderAll();}
@@ -1014,7 +1019,7 @@ document.getElementById('jsonInput').addEventListener('change',async e=>{
 });
 function exportExcel(){
   if(!window.XLSX){toast('XLSX library unavailable');return}const wb=XLSX.utils.book_new();
-  const cert=certificatesForMonth().filter(HRACertificateModel.current).map(c=>({'Source Month':certificateViewMonth(),'Category':c.category,'Certificate / Item':c.name,'Department':c.department,'Cost':c.costText??c.cost,'Start Date':c.startDate,'Expiry Date':c.expiryDate,'Renewal Date':c.renewalDate,'Status':c.status,'Contact':c.contact,'Remark':c.remark,'Source File':c.sourceFile}));
+  const cert=certificatesForMonth().filter(HRACertificateModel.current).map(c=>({'Source Month':certificateViewMonth(),'Category':c.category,'Certificate / Item':c.name,'Department':c.department,'Cost':c.costText??c.cost,'Unit Price':c.unitPrice??'','Quantity':c.quantity??'','Fee Unit':c.feeUnit||'','Total Amount':c.costIsRate?'':c.cost??'','Personnel':c.feePeople||'','Start Date':c.startDate,'Expiry Date':c.expiryDate,'Renewal Date':c.renewalDate,'Status':c.status,'Contact':c.contact,'Remark':c.remark,'Source File':c.sourceFile}));
   const people=peopleForMonth().filter(p=>p.status==='active'&&!p.notInLatest).map(p=>({'Source Month':certificateViewMonth(),'Employee ID':p.employeeId,'English Name':p.nameEn,'Khmer Name':p.nameKh,'Nickname':p.nickname,'Department':p.department,'Status':p.status,'Sex':p.sex,'Nationality':p.nationality,'DOB':p.dob,'Join Date':p.joinDate,'Passport No.':p.passport,'Passport Expiry':p.passportExpiry,'Visa Expiry':p.visaExpiry,'Visa Apply':p.visaApplyDate,'Visa Received':p.visaReceivedDate,'Visa No.':p.visaNumber,'Visa Expense':p.visaExpense,'Work Permit Expiry':p.workPermitExpiry,'Work Permit Apply':p.workPermitApplyDate,'Work Permit Received':p.workPermitReceivedDate,'Work Permit No.':p.workPermitNumber,'Work Permit Expense':p.workPermitExpense,'Residence Expiry':p.residenceExpiry,'Phone':p.phone,'Remark':p.remark,'Source File':p.sourceFile}));
   const req=STATE.requests.map(r=>({'Request No.':r.number,'Subject':r.title,'Type':r.type,'Applicant':r.applicant,'Due Date':r.dueDate,'Cost':r.cost,'Status':r.status,'Item Count':r.items?.length||0,'Items':(r.items||[]).map(i=>i.name).join(' | '),'Opinion':r.opinion,'Created At':r.createdAt,'Decided At':r.decidedAt}));
   [['Certificates',cert],['Expat Documents',people],['Approval Requests',req]].forEach(([n,d])=>{const ws=XLSX.utils.json_to_sheet(d.length?d:[{}]);ws['!cols']=Object.keys(d[0]||{}).map(k=>({wch:Math.min(35,Math.max(12,k.length+2))}));XLSX.utils.book_append_sheet(wb,ws,n)});
