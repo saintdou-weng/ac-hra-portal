@@ -1,3 +1,6 @@
+/* 2026-12-10 Paul：中英柬要分開——按鈕／分頁字跟著頁面語言（GASCheck gc_lang、GA-EXP vrt_dsl_lang、SEC ac_sec_config、其他看 <html lang>）；看不出語言才中英並列 */
+window.__knLang=window.__knLang||function(){var h=(document.documentElement.lang||'').toLowerCase(),v='';try{var p=location.pathname;if(/ac-gascheck/.test(p))v=localStorage.getItem('gc_lang');else if(/ac-ga-exp/.test(p))v=localStorage.getItem('vrt_dsl_lang');else if(/ac-gas-sec/.test(p))v=(JSON.parse(localStorage.getItem('ac_sec_config')||'{}')||{}).lang}catch(e){}v=String(v||h||'').toLowerCase();return /^en/.test(v)?'en':/^km/.test(v)?'km':/^zh/.test(v)?'zh':''};
+window.__knL=window.__knL||function(zh,en,km){var l=window.__knLang();return l==='en'?en:l==='km'?(km||en):l==='zh'?zh:zh+' '+en};
 /* AC HRA 列表 Keynote v1（2026-11-22，Paul）
    任何列表點一列 → 跳出一張大字卡：這一列的每個欄位（標題：值），數字欄另外附「同表合計／平均／排名」和比例條供參考。
    手機上欄位被擠成直排也能看清楚。只讀畫面上的表格，不動資料、不取代原本點列的功能（原本會切換期間的照樣切換）。
@@ -316,7 +319,7 @@
   function relatedHtml(el,chartOnly){try{var box=null,p=el.parentElement;for(var i=0;i<7&&p&&p!==document.body;i++,p=p.parentElement){if([].some.call(p.querySelectorAll('canvas,table'),function(x){return !el.contains(x)&&x.offsetParent!==null&&!x.closest('#kn-mask');})){box=p;break;}}
     if(!box)return '';var out='',n=0;
     [].forEach.call(box.querySelectorAll('canvas'),function(c){if(n>=4||c.offsetParent===null||c.width<60||c.closest('#kn-mask'))return;var u='';try{var sm=document.createElement('canvas');sm.width=48;sm.height=24;var sx=sm.getContext('2d');sx.drawImage(c,0,0,48,24);var px=sx.getImageData(0,0,48,24).data,cnt=0;for(var q=0;q<px.length;q+=4){if(px[q+3]>20&&(px[q]<200||px[q+1]<200||px[q+2]<200))cnt++;}if(cnt<12)return;u=c.toDataURL('image/png');}catch(e){}if(!u||u.length<2000)return;var cd=c.closest('.card,.chart-card,section,div'),h=cd&&cd.querySelector('.ct,h2,h3,h4,[class*="title"]'),tt=h&&!h.contains(c)?txt(h).slice(0,40):'';n++;
-      out+='<div class="kn-rel"><div class="kn-ref" style="font-weight:700;margin:10px 0 4px">📈 '+esc(tt||'圖表 Chart')+'</div><img src="'+u+'" alt="" style="width:100%;border:1px solid #e2e8f0;border-radius:10px;background:#fff"></div>';});
+      out+='<div class="kn-rel"><div class="kn-ref" style="font-weight:700;margin:10px 0 4px">📈 '+esc(tt||__knL('圖表','Chart','តារាងក្រាហ្វ'))+'</div><img src="'+u+'" alt="" style="width:100%;border:1px solid #e2e8f0;border-radius:10px;background:#fff"></div>';});
     var tb=[].filter.call(box.querySelectorAll('table'),function(x){return x.offsetParent!==null&&!x.closest('#kn-mask');})[0];
     if(tb&&!chartOnly){var H=heads(tb),rs=dataRows(tb).slice(0,25);if(rs.length){out+='<div class="kn-ref" style="font-weight:700;margin:12px 0 4px">📋 相關明細 Related rows'+(dataRows(tb).length>25?'（前 25 筆）':'')+' <span style="font-weight:400">· 點一列看那一筆（有工號的會帶出員工照片）</span></div><div style="overflow-x:auto;border:1px solid #e2e8f0;border-radius:10px"><table style="border-collapse:collapse;font-size:12px;width:100%"><tr>'+H.slice(0,8).map(function(h){return '<th style="text-align:left;padding:5px 6px;background:#f1f5f9;white-space:nowrap">'+esc(h)+'</th>';}).join('')+'</tr>'+rs.map(function(r){var ri=RTR.push(r)-1;return '<tr class="kn-rtr" data-rt="'+ri+'" style="cursor:pointer">'+[].slice.call(r.cells,0,8).map(function(c){return '<td style="padding:5px 6px;border-top:1px solid #f1f5f9;white-space:nowrap">'+esc(txt(c).slice(0,30))+'</td>';}).join('')+'</tr>';}).join('')+'</table></div>';}}
     if(chartOnly)return out;return out?'<div class="kn-r full" style="display:block">'+out+'</div>':'';}catch(e){return '';}}
@@ -324,12 +327,12 @@
     openAt({kind:'card',n:sib.length,els:sib,build:function(k){return cardSec(sib[k],sib);}},sib.indexOf(el));}
   /* 分頁：重點（數字＋文字重點）／全部資料／比較 */
   function tabsHtml(nums,rowsH,all,cmp){
-    var T=[];if(nums||rowsH)T.push(['num','📊 重點 Key']);T.push(['all','📋 全部資料 All']);if(cmp)T.push(['cmp','📊 圖表 Chart']);
+    var T=[];if(nums||rowsH)T.push(['num','📊 '+__knL('重點','Key','ចំណុចសំខាន់')]);T.push(['all','📋 '+__knL('全部資料','All','ទិន្នន័យទាំងអស់')]);if(cmp)T.push(['cmp','📊 '+__knL('圖表','Chart','តារាងក្រាហ្វ')]);
     if(!T.some(function(t){return t[0]===KN_TAB;}))KN_TAB=T[0][0];
     /* 頁面自訂內容：window.acKeynoteTop／acKeynoteExtra(row,table) 回傳 HTML（照片、相關記錄、按鈕）。
        Top 放在分頁列的上面（不管看哪個分頁都看得到，2026-11-22 Paul：停在「全部資料」時看不到員工照片）；Extra 放在「重點」分頁最下面 */
     var hk=function(n){try{return typeof window[n]==='function'&&KN_ROW?(window[n](KN_ROW,KN_ROW.closest('table'))||''):'';}catch(e){return '';}},hTop=hk('acKeynoteTop'),hEx=hk('acKeynoteExtra');
-    if(hEx&&!T.some(function(t){return t[0]==='num';})){T.unshift(['num','📊 重點 Key']);}
+    if(hEx&&!T.some(function(t){return t[0]==='num';})){T.unshift(['num','📊 '+__knL('重點','Key','ចំណុចសំខាន់')]);}
     KN_HASTOP=!!hTop;KN_T=T;
     return (hTop?'<div class="kn-top">'+hTop+'</div>':'')
       +'<div class="kn-pane'+(KN_TAB==='num'?' on':'')+'" data-p="num">'+(nums?'<div id="kn-nums">'+nums+'</div>':'')+(rowsH?'<div id="kn-rows">'+rowsH+'</div>':'')+hEx+'</div>'
@@ -411,7 +414,7 @@
     var tm=null;function tidy(){tm=null;var n=0;[].forEach.call(document.querySelectorAll('table'),function(tb){if(n>4000)return;[].forEach.call(tb.rows,function(r){n++;var c=r.cells[0];if(c&&!c.__kn){c.__kn=1;var s=txt(c);if(s&&s.length<=12&&!/\s/.test(s)&&!c.querySelector('input,button'))c.style.whiteSpace='nowrap';}if(r.parentElement&&r.parentElement.tagName==='TBODY'&&r.cells.length>=2)r.classList.add('kn-able');});});}
     function sumBtns(){try{[].forEach.call(document.querySelectorAll('table'),function(tb){if(tb.__knS||tb.dataset.keynote==='off'||tb.closest('#kn-mask')||tb.offsetParent===null)return;if(tb.__knSc===tb.rows.length)return;tb.__knSc=tb.rows.length;var inf=null;try{inf=sumInfo(tb);}catch(e){}if(!inf||inf.rows.length<5)return;tb.__knS=1;
         var host=tb.parentElement&&/auto|scroll/.test(getComputedStyle(tb.parentElement).overflowX)?tb.parentElement:tb,pv=host.previousElementSibling,b=pv&&pv.classList&&pv.classList.contains('kn-sumbtn')?pv:null;   /* 表格被頁面重畫時沿用原本那顆，不要越疊越多 */
-        if(!b){b=document.createElement('button');b.type='button';b.className='kn-sumbtn';b.setAttribute('data-keynote','off');b.textContent='📊 圖表 Chart';host.parentElement.insertBefore(b,host);}
+        if(!b){b=document.createElement('button');b.type='button';b.className='kn-sumbtn';b.setAttribute('data-keynote','off');host.parentElement.insertBefore(b,host);}b.textContent='📊 '+__knL('圖表','Chart','តារាងក្រាហ្វ');
         b.onclick=function(ev){ev.stopPropagation();KN_TAB='num';showSum(tb);};});}catch(e){}}
     var tidy0=tidy;tidy=function(){tidy0();sumBtns();};
     tidy();try{new MutationObserver(function(){if(!tm)tm=setTimeout(tidy,600);}).observe(document.body,{childList:true,subtree:true});}catch(e){}
