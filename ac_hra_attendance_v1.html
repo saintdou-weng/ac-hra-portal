@@ -65,6 +65,15 @@ select{background:#fff;border:1px solid #d0d5e8;color:#1e2640;padding:6px 10px;b
 .dtbl .sub td{background:#d5f5e3;font-weight:700;color:#1e8449}
 .dtbl .grand td{background:#a9dfbf;font-weight:700;color:#14573a;font-size:12px}
 .dtbl .ml-h{background:#fde8e8!important}
+/* 2026-12-10 出勤日報：可收合欄位＋組別固定在左 */
+.att-fold-bar{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 6px}.att-tg{cursor:pointer;border:1px solid #b9d7cf;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:700;color:#1a6e5c;background:#f3faf8;user-select:none}
+.att-tgh{cursor:pointer;color:#0f5c4b!important;text-decoration:underline dotted}
+.att-fold.f-ds .g-ds,.att-fold.f-mv .g-mv,.att-fold:not(.f-mv) .g-mv-sum,.att-fold.f-lv .g-lv,.att-fold:not(.f-lv) .g-lv-sum{display:none}
+.att-fold .g-lv-sum.lv-has{color:#b45309;font-weight:700}
+.att-fold.f-ds .line-cell,.att-fold.f-ds .line-h{position:sticky;left:0;z-index:3;box-shadow:4px 0 6px -4px rgba(0,0,0,.3)}
+.att-fold.f-ds .line-h{z-index:5}
+.att-fold.f-ds tr:not(.sub):not(.grand) .line-cell{background:#fff}
+@media(max-width:640px){.att-fold .line-cell,.att-fold .line-h{min-width:0!important;max-width:38vw;white-space:normal!important}}
 .dtbl .idle-h{background:#eceff1!important;color:#607d8b!important}
 .rg{color:#10b981;font-weight:700}.rw{color:#f59e0b;font-weight:700}.rb{color:#ef4444;font-weight:700}
 .twrap{overflow-x:auto;max-height:600px;overflow-y:auto;border:1px solid #e2e6f0;border-radius:8px}
@@ -139,6 +148,7 @@ select{background:#fff;border:1px solid #d0d5e8;color:#1e2640;padding:6px 10px;b
 <script src="shared/att-tg.js?v=14"></script>
 <script src="shared/att-kn.js?v=2" defer></script>
 <script src="shared/period-list.js?v=2"></script>
+<script src="https://saintdou-weng.github.io/PSJERP/vrt-sticky-col-v1.js?v=20261210.3" defer data-vsc="1"></script>
 </head>
 <body>
 
@@ -1258,21 +1268,37 @@ function renderRecords(){
 }
 
 // ═══════ ATT TABLE ═══════
+/* 2026-12-10 Paul：部門／分區兩欄很寬又大多空白，擋住後面各組 → 預設收起；組別／職稱固定在左邊；
+   異動（新進、T-In、培訓、T-Out、離職）與假別（AL…ML）各收成一欄合計，點表頭 ▸ 展開。狀態記在這台裝置。 */
+function attFold(k,v){try{if(v===undefined){const x=localStorage.getItem('hra_att_fold_'+k);return x===null?true:x==='1'}localStorage.setItem('hra_att_fold_'+k,v?'1':'0')}catch(_){return v===undefined?true:v}}
 function renderAttTable(rows,date,containerId){
   const deptH=T('部門','Department','ផ្នែក'),sectH=T('分區','Section','ក្រុម'),lineH=T('組別／職稱','Group / Title','ក្រុម / តួនាទី');
   const hcH=T('在職','Headcount','បុគ្គលិក'),reportH=T('應到','Expected','ត្រូវមក'),absH=T('缺勤','Absence','អវត្តមាន'),attH=T('出勤','Attendance','វត្តមាន');
-  let html=`<table class="dtbl"><thead><tr>
-  <th rowspan="2" style="min-width:120px">${deptH}</th><th rowspan="2" style="min-width:100px">${sectH}</th><th rowspan="2" style="min-width:180px">${lineH}</th>
-  <th colspan="3">${hcH}</th><th>${T('新進','Join','ចូលថ្មី')}</th><th>T-In</th><th>${T('培訓','Training','បណ្តុះបណ្តាល')}</th><th>T-Out</th><th>${T('離職','Resign','លាឈប់')}</th><th>${reportH}</th>
-  <th>AL</th><th>PL</th><th>SL</th><th>NP</th><th>Bus</th><th>FL</th><th>ML</th><th>${T('停工','Idle','ផ្អាក')}</th><th>${absH}</th><th>${attH}</th><th style="background:#14574a;color:#fff">${T('出勤率','Rate','អត្រា')}%</th></tr>
-  <tr><th>M</th><th>F</th><th>TTL</th><th></th><th></th><th></th><th></th><th></th><th></th><th></th><th></th><th></th><th></th><th></th><th></th><th></th><th></th><th></th><th></th><th></th></tr></thead><tbody>`;
+  const fDs=attFold('ds'),fMv=attFold('mv'),fLv=attFold('lv');
+  const cls=['dtbl','att-fold','no-sticky-col',fDs?'f-ds':'',fMv?'f-mv':'',fLv?'f-lv':''].join(' ');
+  const tg=(k,open,lab)=>`<span class="att-tg" data-fold="${k}" title="${T('點一下展開／收起','Tap to expand / collapse','ចុចដើម្បីពង្រីក/បង្រួម')}">${open?'▾':'▸'} ${lab}</span>`;
+  let html=`<div class="att-fold-bar">${tg('ds',!fDs,T('部門／分區','Dept / Section','ផ្នែក'))}${tg('mv',!fMv,T('異動明細','Movement detail','ចលនា'))}${tg('lv',!fLv,T('假別明細','Leave detail','ច្បាប់'))}</div>
+  <table class="${cls}"><thead><tr>
+  <th rowspan="2" class="g-ds" style="min-width:120px">${deptH}</th><th rowspan="2" class="g-ds" style="min-width:100px">${sectH}</th><th rowspan="2" class="line-h" style="min-width:150px">${lineH}</th>
+  <th colspan="3">${hcH}</th>
+  <th rowspan="2" class="g-mv-sum att-tgh" data-fold="mv">${T('異動','Moves','ចលនា')} ▸</th>
+  <th rowspan="2" class="g-mv att-tgh" data-fold="mv">◂ ${T('新進','Join','ចូលថ្មី')}</th><th rowspan="2" class="g-mv">T-In</th><th rowspan="2" class="g-mv">${T('培訓','Training','បណ្តុះបណ្តាល')}</th><th rowspan="2" class="g-mv">T-Out</th><th rowspan="2" class="g-mv">${T('離職','Resign','លាឈប់')}</th>
+  <th rowspan="2">${reportH}</th>
+  <th rowspan="2" class="g-lv-sum att-tgh" data-fold="lv">${T('休假','Leave','ច្បាប់')} ▸</th>
+  <th rowspan="2" class="g-lv att-tgh" data-fold="lv">◂ AL</th><th rowspan="2" class="g-lv">PL</th><th rowspan="2" class="g-lv">SL</th><th rowspan="2" class="g-lv">NP</th><th rowspan="2" class="g-lv">Bus</th><th rowspan="2" class="g-lv">FL</th><th rowspan="2" class="g-lv">ML</th>
+  <th rowspan="2">${T('停工','Idle','ផ្អាក')}</th><th rowspan="2">${absH}</th><th rowspan="2">${attH}</th><th rowspan="2" style="background:#14574a;color:#fff">${T('出勤率','Rate','អត្រា')}%</th></tr>
+  <tr><th>M</th><th>F</th><th>TTL</th></tr></thead><tbody>`;
+  const n=v=>Number(v)||0;
   rows.forEach(r=>{
     const c=calc(r),rc=c.rate===null?'':c.rate>=0.92?'rg':c.rate>=0.85?'rw':'rb',rs=c.rate===null?'—':(c.rate*100).toFixed(1)+'%';
-    const cls=r.isGrand?'grand':r.isSubtotal?'sub':'';
-    html+=`<tr class="${cls}"><td class="dept-cell">${r.dept}</td><td class="sect-cell">${r.sect}</td><td class="line-cell">${r.line}</td>
-    <td>${r.m}</td><td>${r.f}</td><td><b>${c.ttl}</b></td><td>${r.join}</td><td>${r.ti}</td><td>${r.tr}</td><td>${r.to}</td><td>${r.resign}</td><td>${c.report}</td>
-    <td>${r.al}</td><td>${r.pl}</td><td>${r.sl}</td><td>${r.np}</td><td>${r.bus}</td><td>${r.fl}</td><td class="${r.ml>0?'ml-h':''}">${r.ml}</td><td class="${r.idle>0?'idle-h':''}">${r.idle}</td><td>${c.absent}</td><td><b>${r.att}</b></td><td class="${rc}"><b>${rs}</b></td></tr>`;});
-  html+='</tbody></table>';document.getElementById(containerId).innerHTML=html;
+    const cl=r.isGrand?'grand':r.isSubtotal?'sub':'';
+    const mv=n(r.join)+n(r.ti)+n(r.tr)+n(r.to)+n(r.resign),lv=n(r.al)+n(r.pl)+n(r.sl)+n(r.np)+n(r.bus)+n(r.fl)+n(r.ml);
+    html+=`<tr class="${cl}"><td class="dept-cell g-ds">${r.dept}</td><td class="sect-cell g-ds">${r.sect}</td><td class="line-cell">${r.line}</td>
+    <td>${r.m}</td><td>${r.f}</td><td><b>${c.ttl}</b></td>
+    <td class="g-mv-sum">${mv||''}</td><td class="g-mv">${r.join}</td><td class="g-mv">${r.ti}</td><td class="g-mv">${r.tr}</td><td class="g-mv">${r.to}</td><td class="g-mv">${r.resign}</td><td>${c.report}</td>
+    <td class="g-lv-sum${lv?' lv-has':''}">${lv||''}</td><td class="g-lv">${r.al}</td><td class="g-lv">${r.pl}</td><td class="g-lv">${r.sl}</td><td class="g-lv">${r.np}</td><td class="g-lv">${r.bus}</td><td class="g-lv">${r.fl}</td><td class="g-lv ${r.ml>0?'ml-h':''}">${r.ml}</td><td class="${r.idle>0?'idle-h':''}">${r.idle}</td><td>${c.absent}</td><td><b>${r.att}</b></td><td class="${rc}"><b>${rs}</b></td></tr>`;});
+  html+='</tbody></table>';const box=document.getElementById(containerId);box.innerHTML=html;
+  box.onclick=e=>{const t=e.target.closest('[data-fold]');if(!t)return;e.stopPropagation();const k=t.dataset.fold;attFold(k,!attFold(k));renderAttTable(rows,date,containerId)};
 }
 
 // ═══════ YEARLY ═══════
