@@ -82,6 +82,7 @@ var ContractImporter = (function () {
           const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:false}),p=parse(wb,f.name);
           if(p.records.length){const n=await apply(p);prob=true;total+=p.records.length;outcomes.push(f.name+'\n'+L('試用期','Probation','សាកល្បង')+' '+p.records.length+' · '+L('新增','Added','បន្ថែម')+' '+n.added+' / '+L('更新','Updated','កែប្រែ')+' '+n.updated+' / '+L('未變','Unchanged','មិនផ្លាស់ប្តូរ')+' '+n.unchanged+' / '+L('待確認','Review','ពិនិត្យ')+' '+n.conflicts+'\n'+p.sheets.map(s=>s.name+' '+s.count).join(' · ')+(p.warnings.length?'\n'+p.warnings.join('\n'):''));}
           const renewal=parseRenewalWorkbook(wb,f.name);let rn=0;if(renewal.length){const rr=await importRenewalRows(renewal);rn=rr.added+rr.updated;cont=true;total+=rn;outcomes.push(f.name+'\nRenewal / 續約 '+renewal.length+' · Added '+rr.added+' / Updated '+rr.updated+' / Conflicts '+rr.conflicts);if(rn){const month=renewal[0].endDate.slice(0,7);contMode='month';setDashPivot('cont',dateFromDashKey(month,'month'));}}
+          if(renewal.length)continue;
           const m=await contractImportMasterFromWorkbook(wb,f.name),st=contractSettlementRowsFromWorkbook(wb,f.name);
           if(st.length)await contractApplySettlementRows(st);
           const count=m.added+m.updated+st.length;
@@ -107,7 +108,7 @@ var ContractImporter = (function () {
   function open(){localize();document.getElementById('contractImportModal')?.classList.add('show');}
   function close(){if(!importing)document.getElementById('contractImportModal')?.classList.remove('show');}
   function install(){
-    smartImportContractFiles=importFiles;importProbDash=importFiles;
+    smartImportContractFiles=importFiles;importProbDash=importFiles;importContDash=importFiles;
     const div=document.createElement('div');div.id='contractImportModal';div.className='modal-bg ct-import';
     div.innerHTML='<div class="modal" role="dialog" aria-modal="true" aria-labelledby="ciTitle"><h3 id="ciTitle" data-ct-label="smartImport">智慧匯入</h3><p>Probation List · Contract Master · Renewal List · 5% Finish Contract</p><button type="button" class="btn" id="ciChoose" data-ct-label="chooseExcel">選擇 Excel</button><pre id="contractImportDetail" role="status" data-ct-label="importDrop">可選多個檔案，或將 Excel 拖到此處。</pre><footer><button class="btn ghost" id="ciClose" data-ct-label="close">關閉</button></footer></div>';
     document.body.appendChild(div);document.getElementById('ciChoose').onclick=()=>document.getElementById('contractSmartFiles').click();document.getElementById('ciClose').onclick=close;
