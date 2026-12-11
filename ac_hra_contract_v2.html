@@ -492,7 +492,7 @@ main .module-actions .btn{flex:0 0 auto;white-space:nowrap}
       <span class="period-empty" id="contPeriodEmpty" style="display:none"></span>
     </div>
     <!-- KPI card strip -->
-    <div id="contKpiStrip" class="kpi-strip" style="margin-bottom:12px"></div>
+    <div id="contKpiStrip" class="kpi-strip" style="margin-bottom:12px"></div><div id="renewalPanel" class="panel" style="margin-bottom:12px"></div>
     <div id="contPeriodList" class="ct-plist"></div>
     <div class="filter-row">
       <input type="text" id="dashContSearch" placeholder="" data-i18n-ph="contSearchPh" oninput="renderDashCont()" style="flex:1;min-width:200px">
@@ -1488,7 +1488,7 @@ function renderDashCont(){
     {l:settleCountLabel,v:settleRows.length,c:"#7c3aed"},{l:settleAmtLabel,v:'$'+settleAmt.toFixed(2),c:"#0f766e"},
     {l:ytdLabel,v:'$'+feeCum.y.amt.toFixed(2),c:"#9333ea"}
   ].map(k=>`<div class="kpi"><div class="kpi-n" style="color:${k.c}">${k.v}</div><div class="kpi-l">${k.l}</div></div>`).join("");
-  hraPeriodVisual("cont",periodList);
+  hraPeriodVisual("cont",periodList);renderRenewalPanel();
   const search=(document.getElementById("dashContSearch")?.value||"").toLowerCase();
   const statusF=(document.getElementById("dashContStatus")?.value||"");
   const typeF=(document.getElementById("dashContType")?.value||"");
@@ -2247,6 +2247,11 @@ function renderReminders(){
     }
   });
 
+  const seen=new Set(events.filter(e=>e.kind==='cont').map(e=>String(e.emp.factoryId||e.emp.idNumber||e.emp.vrtCode)+'|'+e.date));
+  for(const r of DASH_CONTS){if(!r.endDate||String(r.contractType||'').toUpperCase()==='UDC'||['renewed','terminated'].includes(r.status)||['resigned','finish'].includes(r.renewalDecision))continue;
+    const k=String(r.factoryId||'')+'|'+r.endDate;if(seen.has(k))continue;seen.add(k);
+    events.push({date:r.endDate,type:'Contract / '+renewalLabel(r.renewalDecision),emp:{vrtCode:r.factoryId,englishName:r.name,department:r.dept},refId:r.id,kind:'cont'});
+  }
   function keyFn(dateStr){
     const d=new Date(dateStr);
     if(reminderMode==="day")return dateStr;
@@ -2750,13 +2755,88 @@ async function contractImportMasterFromWorkbook(wb,fileName){
   }
   return {added,updated,skipped,conflicts,pendingDates};
 }
+
+/* Renewal decisions are separate from a signed contract and from 5% settlement. */
+function renewalDecision(v){
+  const t=String(v||'').trim().toLowerCase();
+  if(/resigned/.test(t))return 'resigned';
+  if(/finish contract|no renew|not renew/.test(t))return 'finish';
+  if(/renew.*(?:1\s*year|12\s*month)/.test(t))return 'renew12';
+  if(/renew.*6\s*month/.test(t))return 'renew6';
+  return 'pending';
+}
+function renewalLabel(v){return ({renew6:'Renew 6 months',renew12:'Renew 1 year',resigned:'Resigned',finish:'Finish Contract',pending:'Pending decision'})[v]||'Pending decision';}
+function parseRenewalWorkbook(wb,fileName){
+  const out=[];
+  for(const nm of wb.SheetNames){
+    const rows=XLSX.utils.sheet_to_json(wb.Sheets[nm],{header:1,defval:'',raw:true});
+    const norm=v=>String(v??'').trim().toLowerCase().replace(/[.]/g,'').replace(/\s+/g,' ');
+    const hi=rows.findIndex((r,i)=>i<30&&['id','expire','remark','renew history'].every(k=>r.map(norm).includes(k)));
+    if(hi<0)continue;
+    const h=rows[hi].map(norm),at=k=>h.indexOf(k);
+    for(const row of rows.slice(hi+1)){
+      const fid=String(row[at('id')]||'').trim(),end=normalizeDate(row[at('expire')]);
+      if(!/^\d+$/.test(fid)||!end||!(/^\d+$/.test(String(row[0]))))continue;
+      const remark=String(row[at('remark')]||'').trim(),decision=renewalDecision(remark),join=normalizeDate(row[at('join date')]);
+      out.push({factoryId:fid,name:String(row[at('name')]||'').trim(),dept:String(row[at('dep')]||'').trim(),section:String(row[at('section')]||'').trim(),position:String(row[at('position')]||'').trim(),joinDate:join,endDate:end,renewalDecision:decision,renewalRemark:remark,renewalSource:fileName,renewalRecordedDate:normalizeDate(row[at('renew')]),renewalFormFrom:normalizeDate(row[at('renew period')]),renewalFormTo:normalizeDate(row[at('renew period')+1])});
+    }
+  }return out;
+}
+async function importRenewalRows(rows){
+  let added=0,updated=0,conflicts=0;
+  for(const row of rows){
+    const candidates=DASH_CONTS.filter(r=>String(r.factoryId||'')===row.factoryId&&r.endDate===row.endDate&&String(r.contractType||'').toUpperCase()!=='UDC');
+    if(candidates.length>1){conflicts++;continue;}
+    const existing=candidates[0],now=new Date().toISOString();
+    const same=existing&&existing.renewalDecision===row.renewalDecision&&existing.renewalRemark===row.renewalRemark&&existing.renewalFormFrom===row.renewalFormFrom&&existing.renewalFormTo===row.renewalFormTo;
+    const record={...(existing||{}),...row,id:existing?.id||('renew_due_'+row.factoryId+'_'+row.endDate),entryDate:existing?.entryDate||row.joinDate,contractType:existing?.contractType||'',status:existing?.status||'active',renewalReviewStatus:same?(existing.renewalReviewStatus||'pending'):'pending',updatedAt:now,createdAt:existing?.createdAt||now};
+    await dbPut('dashConts',record);
+    if(existing){DASH_CONTS[DASH_CONTS.indexOf(existing)]=record;updated++;}else{DASH_CONTS.push(record);added++;}
+  }return {added,updated,conflicts};
+}
+function renewalRowsForPeriod(){
+  const key=currentDashKey('cont'),m=new Map();
+  for(const r of DASH_CONTS){
+    if(!r.endDate||String(r.contractType||'').toUpperCase()==='UDC')continue;
+    if(!r.renewalDecision&&['renewed','terminated'].includes(String(r.status||'').toLowerCase()))continue;
+    if(contMode!=='all'&&periodKey(r.endDate,contMode)!==key)continue;
+    const k=String(r.factoryId||r.id)+'|'+r.endDate,old=m.get(k);
+    if(!old||r.renewalDecision&&!old.renewalDecision)m.set(k,r);
+  }return [...m.values()].sort((a,b)=>a.endDate.localeCompare(b.endDate));
+}
+function renderRenewalPanel(){
+  const el=document.getElementById('renewalPanel');if(!el)return;
+  const rows=renewalRowsForPeriod(),count=k=>rows.filter(r=>(r.renewalDecision||'pending')===k).length;
+  el.innerHTML='<h3>Contract Renewal / 合約續約 · '+escapeHtml(currentDashKey('cont'))+'</h3>'+
+  '<div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0">'+
+  ['renew6','renew12','resigned','finish','pending'].map(k=>'<span class="badge info">'+renewalLabel(k)+' '+count(k)+'</span>').join('')+'</div>'+
+  '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" onclick="sendRenewal(false)">📱 Renewal Summary</button><button class="btn small gold" onclick="sendRenewal(true)">✅ Renewal Review / 核可</button></div>'+
+  '<details><summary>Renewal list / 到期及續約名單 · '+rows.length+'</summary><div style="overflow:auto"><table><thead><tr><th>ID</th><th>Name</th><th>Dept / Section</th><th>Expire</th><th>Decision</th><th>Review</th></tr></thead><tbody>'+
+  rows.map(r=>'<tr><td>'+escapeHtml(r.factoryId)+'</td><td>'+escapeHtml(r.name||'')+'</td><td>'+escapeHtml((r.dept||'')+' / '+(r.section||''))+'</td><td>'+escapeHtml(r.endDate)+'</td><td>'+renewalLabel(r.renewalDecision)+'</td><td>'+escapeHtml(r.renewalReviewStatus||'pending')+'</td></tr>').join('')+'</tbody></table></div></details>';
+}
+async function sendRenewal(review){
+  const rows=renewalRowsForPeriod(),period=currentDashKey('cont');
+  if(!rows.length){toast('No renewal records / 無續約資料','warning');return;}
+  if(review&&rows.some(r=>!r.renewalDecision||r.renewalDecision==='pending')){toast('Please complete renewal decisions before Review / 請先確認續約決定','warning');return;}
+  if(!confirm((review?'Send renewal review? / 送出續約核可？':'Send renewal summary? / 送出續約摘要？')+' '+period+' · '+rows.length))return;
+  try{
+    const items=rows.map(r=>({key:'RENEW|'+r.factoryId+'|'+r.endDate,itemId:'RENEW|'+r.factoryId+'|'+r.endDate,kind:'contract_renewal',empId:r.factoryId,name:r.name||'',dept:r.dept||'',group:r.section||'',position:r.position||'',period:r.endDate,amount:0,info:renewalLabel(r.renewalDecision)+' · Expire '+r.endDate,note:r.renewalRemark||''}));
+    const counts=['renew6','renew12','resigned','finish','pending'].map(k=>renewalLabel(k)+': '+rows.filter(r=>(r.renewalDecision||'pending')===k).length);
+    const payload=review?{action:'approvalRequest',type:'approvalRequest',module:'contract',scope:'renewal',title:'Contract Renewal Review',batch:'RENEW-'+period,period,route:'review',lang:LANG,count:items.length,items,idempotencyKey:'renewal|'+period+'|'+items.map(x=>x.itemId+':'+x.info).sort().join(','),requestedBy:'contract_web',requestedAt:new Date().toISOString(),summary:{records:items.length,totalAmount:0}}:{action:'telegram',type:'notify',tool:'contract',module:'contract',scope:'renewal',period,periodType:contMode,messageType:'summary',lang:LANG,text:hraSecTelegramFormat(['<b>Contract Renewal / 合約續約</b>',escapeHtml(period),'Total: '+rows.length,...counts,...rows.map(r=>escapeHtml(r.factoryId+' · '+(r.name||'')+' · '+r.endDate+' · '+renewalLabel(r.renewalDecision)))].join('\n'))};
+    const x=await contractGasPost(payload);
+    if(!x.messageId&&!x.sentToGroup&&!x.sent&&!x.closed&&!x.alreadyPending)throw Error('Delivery not confirmed');
+    toast('Renewal '+(review?'review':'summary')+' delivered / 已送出','success');
+  }catch(e){toast('Renewal send failed: '+e.message,'danger');}
+}
+
 async function smartImportContractFiles(evt){
   const files=[...(evt.target.files||[])]; if(!files.length)return;
   const box=document.getElementById('contractSmartImportResult'); if(box)box.textContent='⏳ 匯入中 / Importing…';
-  let totals={masterAdded:0,masterUpdated:0,settlement:0,settleAdded:0,settleUpdated:0,skipped:0,conflicts:0};
+  let totals={masterAdded:0,masterUpdated:0,settlement:0,settleAdded:0,settleUpdated:0,skipped:0,conflicts:0,renewal:0};
   try{
     for(const f of files){
       const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:true});
+      const renewal=parseRenewalWorkbook(wb,f.name);if(renewal.length){const rr=await importRenewalRows(renewal);totals.renewal+=rr.added+rr.updated;totals.conflicts+=rr.conflicts;}
       const mr=await contractImportMasterFromWorkbook(wb,f.name);
       totals.masterAdded+=mr.added;totals.masterUpdated+=mr.updated;totals.skipped+=mr.skipped;totals.conflicts+=mr.conflicts;
       const sr=contractSettlementRowsFromWorkbook(wb,f.name);
@@ -2764,7 +2844,7 @@ async function smartImportContractFiles(evt){
     }
     const deduped=await contractMergeExactImportDuplicates();
     rebuildDashPeriods('cont');rebuildOverviewPeriods();renderDashCont();renderDashboard();scheduleContractSync('import');
-    const msg=`✅ Master 新增 ${totals.masterAdded} / 更新 ${totals.masterUpdated} · 5% 明細 ${totals.settlement} · 去重 ${deduped} · 衝突 ${totals.conflicts}`;
+    const msg=`✅ Master 新增 ${totals.masterAdded} / 更新 ${totals.masterUpdated} · Renew ${totals.renewal} · 5% 明細 ${totals.settlement} · 去重 ${deduped} · 衝突 ${totals.conflicts}`;
     if(box)box.textContent=msg;toast(msg,'success');
   }catch(e){console.error(e);if(box)box.textContent='❌ '+e.message;toast('智慧匯入失敗：'+e.message,'danger')}
   evt.target.value='';
