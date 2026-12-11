@@ -283,7 +283,7 @@ main .module-actions .btn{flex:0 0 auto;white-space:nowrap}
 .ct-plist{margin:0 0 10px}.ct-plist-h{font-size:12px;font-weight:700;color:#475569;margin:0 0 4px;display:flex;gap:8px;align-items:baseline}.ct-plist-h small{font-weight:400;color:#64748b}
 </style>
 <script src="shared/period-list.js?v=2"></script>
-</head>
+<style>#renewalPanel table{min-width:720px}#renewalPanel table th:first-child,#renewalPanel table td:first-child{position:sticky!important;left:0!important;z-index:3;background:var(--card,#fff);min-width:72px;white-space:nowrap}#dashContBody td:nth-child(3){white-space:nowrap}#dashContBody td.khmer{color:#24354a!important;text-shadow:none!important}</style></head>
 <body>
 
 <header class="ct-apphead">
@@ -1079,12 +1079,15 @@ function calcSeveranceAmount(empId){
 }
 
 /* ========== 異常偵測 ========== */
+function contractReviewDisplay(r){const q=(r._wf?.receipts||[]).filter(x=>x.mode==='approval').slice(-1)[0];return q?.state||r.renewalReviewStatus||'pending';}
+function contractClosedProb(p){return /resign|terminat|left|離職|已退職/i.test([p.dept,p.status,p.result,p.remark].join(' '));}
+function contractDueHandled(c){return ['renewed','terminated'].includes(c.status)||(['approved'].includes(contractReviewDisplay(c))&&['resigned','finish'].includes(c.renewalDecision));}
 function detectAnomalies(){
   const anomalies=[]; const today=todayISO(); const remDays=SETTINGS.reminderDays||15;
 
   // 試用期逾期未評估
   DASH_PROBS.forEach(p=>{
-    if(p.result==="pending"&&p.probEnd){
+    if(!contractClosedProb(p)&&p.result==="pending"&&p.probEnd){
       const d=daysFromToday(p.probEnd);
       if(d!==null&&d<0){
         anomalies.push({
@@ -1102,7 +1105,7 @@ function detectAnomalies(){
 
   // 合約已過期
   DASH_CONTS.forEach(c=>{
-    if(c.contractType!=="UDC"&&c.endDate){
+    if(!contractDueHandled(c)&&c.contractType!=="UDC"&&c.endDate){
       const d=daysFromToday(c.endDate);
       if(d!==null&&d<0){
         anomalies.push({
@@ -1120,7 +1123,7 @@ function detectAnomalies(){
 
   // 試用期即將到期
   DASH_PROBS.forEach(p=>{
-    if(p.result==="pending"&&p.probEnd){
+    if(!contractClosedProb(p)&&p.result==="pending"&&p.probEnd){
       const d=daysFromToday(p.probEnd);
       if(d!==null&&d>=0&&d<=remDays){
         anomalies.push({
@@ -1138,7 +1141,7 @@ function detectAnomalies(){
 
   // 合約即將到期
   DASH_CONTS.forEach(c=>{
-    if(c.contractType!=="UDC"&&c.endDate){
+    if(!contractDueHandled(c)&&c.contractType!=="UDC"&&c.endDate){
       const d=daysFromToday(c.endDate);
       if(d!==null&&d>=0&&d<=remDays){
         anomalies.push({
@@ -1466,7 +1469,7 @@ function renderDashCont(){
   let periodList=[...DASH_CONTS];
   const curKey=currentDashKey('cont');
   if(contMode!=="all")periodList=periodList.filter(r=>periodKey(getContDate(r),contMode)===curKey);
-  periodList=periodList.map(r=>{let st=r.status||"active";if(st==="active"&&r.endDate&&r.contractType&&r.contractType!=="UDC"&&r.endDate<today)st="expired";return {...r,_computedStatus:st};});
+  periodList=periodList.map(r=>{let st=r.status||"active";if(st==="active"&&r.endDate&&r.contractType!=="UDC"&&r.endDate<today&&!contractDueHandled(r))st="expired";return {...r,_computedStatus:st};});
   // KPI cards now reflect the active period selection.
   const ctotal=periodList.length;
   const cactive=periodList.filter(c=>c._computedStatus==="active").length;
@@ -1508,7 +1511,7 @@ function renderDashCont(){
   if(!tbody)return;
   tbody.innerHTML=list.map((r,i)=>{
     const days=r.endDate&&r.contractType&&r.contractType!=="UDC"?Math.round((new Date(r.endDate)-new Date(today))/(864e5)):null;
-    const rowCls=["renewed","terminated"].includes(r.status)?"":days!==null&&days<0?"row-danger":days!==null&&days<=remDays?"row-warning":"";
+    const rowCls=contractDueHandled(r)?"":days!==null&&days<0?"row-danger":days!==null&&days<=remDays?"row-warning":"";
     const daysCell=!r.contractType||r.contractType==="UDC"?"—":(days===null?"":days<0?`<span class="danger-text">${days}</span>`:days<=remDays?`<span class="warning-text">${days}</span>`:days);
     const stBadge={active:"active",expired:"expired",renewed:"info",terminated:"muted"}[r._computedStatus]||"muted";
     const stLabel={active:t("statusActiveContract"),expired:t("statusExpired"),renewed:t("statusRenewed"),terminated:t("statusTerminated")}[r._computedStatus]||r._computedStatus;
@@ -1523,7 +1526,7 @@ function renderDashCont(){
       <td><span class="badge ${r.contractType==="UDC"?"info":r.contractType?"pending":"muted"}">${r.contractType||"—"}</span></td>
       <td>${r.contractType==="UDC"?"—":fmtDate(r.endDate)}</td>
       <td>${daysCell}</td>
-      <td><span class="badge ${stBadge}">${stLabel}</span></td>
+      <td><span class="badge ${stBadge}">${stLabel}</span>${r.renewalDecision?`<div style="margin-top:5px;font-size:12px">${escapeHtml(renewalLabel(r.renewalDecision))} · ${escapeHtml(contractReviewDisplay(r))}</div>`:""}</td>
       <td class="actions-cell">
         <button class="btn small" onclick="openDashContModal('${r.id}')">✏️</button>
         <button class="btn small danger" onclick="delOneDashCont('${r.id}')">🗑️</button>
@@ -2813,7 +2816,7 @@ function renderRenewalPanel(){
   ['renew6','renew12','resigned','finish','pending'].map(k=>'<span class="badge info">'+renewalLabel(k)+' '+count(k)+'</span>').join('')+'</div>'+
   '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" onclick="sendRenewal(false)">📱 Renewal Summary</button><button class="btn small gold" onclick="sendRenewal(true)">✅ Renewal Review / 核可</button></div>'+
   '<details open><summary>Renewal list / 到期及續約名單 · '+rows.length+'</summary><div style="overflow:auto"><table><thead><tr><th>ID</th><th>Name</th><th>Dept / Section</th><th>Expire</th><th>Decision</th><th>Review</th></tr></thead><tbody>'+
-  rows.map(r=>'<tr><td>'+escapeHtml(r.factoryId)+'</td><td>'+escapeHtml(r.name||'')+'</td><td>'+escapeHtml((r.dept||'')+' / '+(r.section||''))+'</td><td>'+escapeHtml(r.endDate)+'</td><td>'+renewalLabel(r.renewalDecision)+'</td><td>'+escapeHtml(r.renewalReviewStatus||'pending')+'</td></tr>').join('')+'</tbody></table></div></details>';
+  rows.map(r=>'<tr><td>'+escapeHtml(r.factoryId)+'</td><td>'+escapeHtml(r.name||'')+'</td><td>'+escapeHtml((r.dept||'')+' / '+(r.section||''))+'</td><td>'+escapeHtml(r.endDate)+'</td><td>'+renewalLabel(r.renewalDecision)+'</td><td>'+escapeHtml(contractReviewDisplay(r))+'</td></tr>').join('')+'</tbody></table></div></details>';
 }
 async function sendRenewal(review){
   const rows=renewalRowsForPeriod(),period=currentDashKey('cont');
