@@ -12,7 +12,7 @@
 <link rel="preload" as="script" href="shared/hra-hr-governance.js?v=57">
 <link rel="preload" as="script" href="shared/contract-model.js?v=78">
 <link rel="preload" as="script" href="shared/xlsx.full.min.js?v=0.18.5">
-<link rel="preload" as="script" href="shared/contract-import.js?v=20261211.5">
+<link rel="preload" as="script" href="shared/contract-import.js?v=20261211.6">
 <link rel="preload" as="script" href="shared/contract-sync.js?v=74">
 <link rel="preload" as="script" href="shared/contract-workflow.js?v=79">
 <script type="text/x-ac-after-storage" src="shared/cloud-guard.js?v=2"></script>
@@ -1850,6 +1850,7 @@ async function importContDash(evt){
   const f=evt.target.files[0];if(!f)return;
   const buf=await f.arrayBuffer();
   const wb=XLSX.read(buf,{type:'array',cellDates:true});
+  const renewal=parseRenewalWorkbook(wb,f.name);if(renewal.length){const rr=await importRenewalRows(renewal);contMode='month';setDashPivot('cont',dateFromDashKey(renewal[0].endDate.slice(0,7),'month'));rebuildDashPeriods('cont');renderDashCont();renderDashboard();scheduleContractSync('renewal-import');toast('Renewal / 續約 '+renewal.length+' · Added '+rr.added+' / Updated '+rr.updated+' / Conflicts '+rr.conflicts,'success');evt.target.value='';return;}
   const detected=_detectContractListSheet(wb);
   let added=0,updated=0,conflicts=0,skipped=0,pendingDates=0;
   const today=todayISO(), effectiveMonth=_contractEffectiveMonthFromName(f.name);
@@ -2811,7 +2812,7 @@ function renderRenewalPanel(){
   '<div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0">'+
   ['renew6','renew12','resigned','finish','pending'].map(k=>'<span class="badge info">'+renewalLabel(k)+' '+count(k)+'</span>').join('')+'</div>'+
   '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" onclick="sendRenewal(false)">📱 Renewal Summary</button><button class="btn small gold" onclick="sendRenewal(true)">✅ Renewal Review / 核可</button></div>'+
-  '<details><summary>Renewal list / 到期及續約名單 · '+rows.length+'</summary><div style="overflow:auto"><table><thead><tr><th>ID</th><th>Name</th><th>Dept / Section</th><th>Expire</th><th>Decision</th><th>Review</th></tr></thead><tbody>'+
+  '<details open><summary>Renewal list / 到期及續約名單 · '+rows.length+'</summary><div style="overflow:auto"><table><thead><tr><th>ID</th><th>Name</th><th>Dept / Section</th><th>Expire</th><th>Decision</th><th>Review</th></tr></thead><tbody>'+
   rows.map(r=>'<tr><td>'+escapeHtml(r.factoryId)+'</td><td>'+escapeHtml(r.name||'')+'</td><td>'+escapeHtml((r.dept||'')+' / '+(r.section||''))+'</td><td>'+escapeHtml(r.endDate)+'</td><td>'+renewalLabel(r.renewalDecision)+'</td><td>'+escapeHtml(r.renewalReviewStatus||'pending')+'</td></tr>').join('')+'</tbody></table></div></details>';
 }
 async function sendRenewal(review){
@@ -3638,7 +3639,7 @@ function printProbationApplications(){if(!window.HRAHRGovernance)return window.p
 function printContractApplications(){if(!window.HRAHRGovernance)return window.print();HRAHRGovernance.openPrint({title:'VRT Employment Contract Application',subtitle:'Contract issue / renewal / termination',rows:_printContRows(),columns:[{label:'ID 工號',key:'factoryId'},{label:'Name 姓名',key:'name'},{label:'Dept 部門',key:'dept'},{label:'Section 組別',key:'section'},{label:'Position 職位',key:'position'},{label:'Join Date 入職日',key:'entryDate'},{label:'Contract Type 類型',key:'contractType'},{label:'Contract End 到期',key:'endDate'},{label:'Status 狀態',key:'status'},{label:'Application Date 申請日',key:'applicationDate'},{label:'Notes 備註',key:'notes'}]});}
 </script>
 
-<script type="text/x-ac-after-storage" src="shared/contract-import.js?v=74"></script>
+<script type="text/x-ac-after-storage" src="shared/contract-import.js?v=20261211.6"></script>
 <script type="text/x-ac-after-storage" src="shared/contract-sync.js?v=74"></script>
 <script type="text/x-ac-after-storage" src="shared/contract-workflow.js?v=79"></script>
 <!-- VRT swipe-tabs：左右滑動（手指／滑鼠拖曳）切換分頁，只聽手勢、不改資料 -->
