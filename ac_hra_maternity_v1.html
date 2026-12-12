@@ -123,7 +123,14 @@ tbody tr:hover{background:#f8fafc}
 </style>
 <script src="shared/period-list.js?v=2"></script>
 <style>.mat-det{margin:0}.mat-det>summary{cursor:pointer;list-style:none;font-size:13px;font-weight:700;color:#475569;padding:9px 12px;border:1px dashed #cbd5e1;border-radius:10px;background:rgba(255,255,255,.6)}.mat-det>summary::-webkit-details-marker{display:none}.mat-det>summary::after{content:' ▾'}.mat-det[open]>summary::after{content:' ▴'}.mat-det[open]>summary{margin-bottom:12px}.mat-det>.sect+.sect{margin-top:16px}</style>
-</head>
+<style>
+.pane .sect:has(>select[data-vrt-multi]){min-width:0;max-width:100%;gap:6px!important}
+.pane .sect:has(>select[data-vrt-multi])>.vrt-mf{flex:1 1 130px;min-width:110px;max-width:100%}
+.pane .sect:has(>select[data-vrt-multi])>input{min-width:100px!important;flex:1 1 150px;max-width:100%;width:auto!important}
+.pane .sect:has(>select[data-vrt-multi])>button{white-space:nowrap;flex:none}
+.pane .sect:has(>select[data-vrt-multi])>span[id$="-count"]{margin-left:0!important}
+@media(max-width:640px){.pane .sect:has(>select[data-vrt-multi]){padding:8px!important;display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto auto;align-items:center}.pane .sect:has(>select[data-vrt-multi])>.vrt-mf{grid-column:span 2;min-width:0;width:100%}.pane .sect:has(>select[data-vrt-multi])>input{grid-column:span 2;width:100%!important;min-width:0!important}.pane .sect:has(>select[data-vrt-multi])>span[id$="-count"]{grid-column:1/-1}.pane .sect:has(>select[data-vrt-multi])>select.vrt-mf-src{position:absolute!important}}
+</style></head>
 <body class="bg-slate-50 text-slate-800 min-h-screen">
 
 <!-- ══════════ HEADER ══════════ -->
@@ -2073,8 +2080,17 @@ function pregFiltered(){
     return true;
   });
 }
+function pregFacets(){
+  var rows=empIn(NAV.preg),ds=hraMultiVals('f-preg-dept'),ss=hraMultiVals('f-preg-stat'),q=(el('f-preg-q').value||'').trim().toLowerCase();
+  rows=rows.filter(r=>!q||((r.idNo||'')+' '+(r.name||'')).toLowerCase().includes(q));
+  function update(id,opts,keep,head){const s=el(id),m=new Map(opts);keep.forEach(v=>{if(!m.has(v))m.set(v,Array.from(s.options).find(o=>o.value===v)?.textContent||v)});const sig=JSON.stringify([...m]);if(s.dataset.pregFacet===sig)return;s.dataset.pregFacet=sig;s.replaceChildren(new Option(head,''),...[...m].map(([v,l])=>{const o=new Option(l,v);o.selected=keep.includes(v);return o}));s._vrtMfRepaint?.();}
+  update('f-preg-dept',groupOptions(rows.filter(r=>!ss.length||ss.includes(r.status))).map(o=>[o.value,o.label]),ds,L('全部部門','All Dept'));
+  const scoped=rows.filter(r=>!ds.length||ds.some(v=>rowGroupMatches(r,v)));const counts=new Map();scoped.forEach(r=>{if(r.status)counts.set(r.status,(counts.get(r.status)||0)+1)});
+  update('f-preg-stat',[...counts].map(([v,n])=>{const t=STATUS[v]||[v,v];return [v,L(t[0],t[1])+' ('+n+')']}),ss,L('全部狀態','All Status'));
+}
 function renderPreg(){
   try{
+    pregFacets();
     var rows=pregFiltered();
     renderPregKpi(rows);
     rows=rows.slice().sort(function(a,b){return (evDateEmp(b)||'').localeCompare(evDateEmp(a)||'');});
@@ -3849,6 +3865,6 @@ function printHealthApplications(){
 </style>
 <script src="shared/psj-emp.js?v=20261207.1" defer></script>
 <script type="text/x-ac-after-storage" src="shared/medicine-catalog.js?v=20261207.1"></script>
-<script src="../ac-ga-exp/shared/vrt-multi-filter.js?v=20261212.d58c"></script><script>VRTMulti.auto();</script>
+<script src="../ac-ga-exp/shared/vrt-multi-filter.js?v=20261213.2"></script><script>VRTMulti.auto();</script>
 </body>
 </html>
