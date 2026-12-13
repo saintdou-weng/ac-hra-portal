@@ -825,7 +825,7 @@ function labelKind(type){return type==='photo'?L('演習照片','Drill photos','
 function loadScanner(){
  if(window.VRTLogScan)return Promise.resolve(g.VRTLogScan);
  return scanner||(scanner=new Promise((res,rej)=>{
-  const js=D.createElement('script');js.src='../ac-ga-exp/shared/vrt-log-scan.js?v=20261208.3';js.onload=()=>g.VRTLogScan?res(g.VRTLogScan):rej(Error('Scanner unavailable'));js.onerror=()=>rej(Error('Scanner unavailable'));D.head.append(js);
+  const js=D.createElement('script');js.src='../ac-ga-exp/shared/vrt-log-scan.js?v=20261213.t180';js.onload=()=>g.VRTLogScan?res(g.VRTLogScan):rej(Error('Scanner unavailable'));js.onerror=()=>rej(Error('Scanner unavailable'));D.head.append(js);
  }).catch(e=>{scanner=null;throw e;}));
 }
 async function staffMap(){return g.HRAFireData.directory();}
