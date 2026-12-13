@@ -330,3 +330,6 @@ if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',boot,{once:tru
 
 /* Shared VRT display-only fold control; independent of motion preferences. */
 (function(){if(!/^\/(?:ac-hra-pay|ac-hra-portal|ac-gascheck|ac-gas-sec|ac-ga-exp|ac-audit)\//i.test(location.pathname)||window.VRTSectionFold||document.querySelector('script[src*="vrt-section-fold-v1.js"]'))return;if(new URLSearchParams(location.search).has('qr'))return;const s=document.createElement('script');s.src='https://saintdou-weng.github.io/ac-admin/shared/vrt-section-fold-v1.js?v=20261212.2';s.defer=true;(document.head||document.documentElement).appendChild(s)})();
+
+/* Shared one-time page entry; existing chart replay and platform preferences stay unchanged. */
+(function(w,d){if(w.VRTPageEntrance||d.querySelector('script[data-vrt-page-entrance]'))return;var s=d.createElement('script');s.src='https://saintdou-weng.github.io/ac-admin/shared/vrt-page-entrance-v1.js?v=20261214.1';s.defer=true;s.setAttribute('data-vrt-page-entrance','1');(d.head||d.documentElement).appendChild(s)})(window,document);
