@@ -339,7 +339,7 @@ select#yearSel{display:none!important}
   <div id="inspect-panel" style="margin-bottom:10px"></div>
   <div class="legend" id="legend" style="margin-bottom:10px"></div>
   <!-- VIEWS -->
-  <div id="view-year"></div>
+  <div id="cal-month-picker" class="week-nav" style="margin:6px 0"></div><div id="view-year"></div>
   <div id="view-month" style="display:none"></div>
   <div id="view-week" style="display:none"></div>
   <div id="view-day" style="display:none"></div>
@@ -1531,7 +1531,16 @@ function setCalView(v){
   renderCalendar();
 }
 
+/* Direct month selection, including the year view. Calendar dates are not constrained by completed HR records. */
+function calendarMonthIndex(){const raw=document.getElementById('view-month').dataset.month,m=raw===undefined?new Date().getMonth():Number(raw);return Number.isInteger(m)&&m>=0&&m<12?m:new Date().getMonth();}
+function renderCalendarMonthPicker(){const host=document.getElementById('cal-month-picker');if(!host)return;host.hidden=calView!=='year'&&calView!=='month';host.style.display=host.hidden?'none':'flex';if(host.hidden)return;
+ const m=calendarMonthIndex(),label=lang==='en'?'Month':lang==='km'?'ខែ':'月份';
+ host.innerHTML='<label for="cal-month-select">'+label+'</label><select id="cal-month-select" class="form-input" style="width:auto;min-width:120px;max-width:100%;flex:1" onchange="calendarPickMonth(+this.value)">'+(calView==='year'?'<option value="" selected>'+(lang==='en'?'Choose a month':lang==='km'?'ជ្រើសរើសខែ':'直接選擇月份')+'</option>':'')+L().MONTHS.map((n,i)=>'<option value="'+i+'" '+(calView==='month'&&i===m?'selected':'')+'>'+esc(n)+'</option>').join('')+'</select>';
+}
+function calendarPickMonth(m){if(!Number.isInteger(m)||m<0||m>11)return;document.getElementById('view-month').dataset.month=String(m);selDate=null;analysisAnchor=new Date(curYear,m,1);setCalView('month');renderPeriodAnalysis();}
+
 function renderCalendar(){
+  renderCalendarMonthPicker();
   renderCalendarSourceNote76();
   if(calView==='year') renderYearCal();
   else if(calView==='month') renderMonthCal();
@@ -1552,7 +1561,7 @@ function renderYearCal(){
     const mDays=Array.from(HRACalendarModel.holidayDates(list)).filter(d=>d.startsWith(monthKey)).length;
     html+=`<div class="cal-month-card">
       <div class="cal-month-head" style="display:flex;justify-content:space-between;align-items:center;padding:8px 10px">
-        <span>${L().MONTHS[m]}</span>
+        <button type="button" onclick="calendarPickMonth(${m})" style="font:inherit;color:inherit;background:transparent;border:0;cursor:pointer;text-align:left">${L().MONTHS[m]} ↗</button>
         ${mDays>0?`<span style="font-size:.65rem;opacity:.85;background:rgba(255,255,255,.25);border-radius:10px;padding:2px 7px">${mDays} ${lang==='en'?'holiday days':lang==='km'?'ថ្ងៃឈប់':'天假'}</span>`:''}
       </div>
       <div class="cal-grid">`;
@@ -1604,7 +1613,7 @@ function renderMonthCal(){
   const dm=buildDateMap(list);
   const extMm=getExtMap(curYear),swapMm=buildSwapMap(list);
   // Navigation
-  let curMonthView = el.dataset.month !== undefined ? +el.dataset.month : new Date().getMonth();
+  let curMonthView = calendarMonthIndex();
   const m=curMonthView, days=dimY(curYear,m), first=fdow(curYear,m);
   let html=`
   <div class="week-nav">
@@ -1643,10 +1652,9 @@ function renderMonthCal(){
 }
 function monthNav(dir){
   const el=document.getElementById('view-month');
-  let m=(el.dataset.month!==undefined?+el.dataset.month:new Date().getMonth())+dir;
-  if(m<0){m=11;curYear--;document.getElementById('yearSel').value=curYear;}
-  if(m>11){m=0;curYear++;document.getElementById('yearSel').value=curYear;}
-  el.dataset.month=m; renderMonthCal();
+  const next=new Date(curYear,calendarMonthIndex()+dir,1),y=next.getFullYear();
+  if(y!==curYear){const sel=document.getElementById('yearSel');if(!Array.from(sel.options).some(o=>+o.value===y))return;el.dataset.month=String(next.getMonth());sel.value=String(y);changeYear(y);}
+  calendarPickMonth(next.getMonth());
 }
 
 // Week view
