@@ -1535,7 +1535,8 @@ function setCalView(v){
 function calendarMonthIndex(){const raw=document.getElementById('view-month').dataset.month,m=raw===undefined?new Date().getMonth():Number(raw);return Number.isInteger(m)&&m>=0&&m<12?m:new Date().getMonth();}
 function renderCalendarMonthPicker(){const host=document.getElementById('cal-month-picker');if(!host)return;host.hidden=calView!=='year'&&calView!=='month';host.style.display=host.hidden?'none':'flex';if(host.hidden)return;
  const m=calendarMonthIndex(),label=lang==='en'?'Month':lang==='km'?'ខែ':'月份';
- host.innerHTML='<label for="cal-month-select">'+label+'</label><select id="cal-month-select" class="form-input" style="width:auto;min-width:120px;max-width:100%;flex:1" onchange="calendarPickMonth(+this.value)">'+(calView==='year'?'<option value="" selected>'+(lang==='en'?'Choose a month':lang==='km'?'ជ្រើសរើសខែ':'直接選擇月份')+'</option>':'')+L().MONTHS.map((n,i)=>'<option value="'+i+'" '+(calView==='month'&&i===m?'selected':'')+'>'+esc(n)+'</option>').join('')+'</select>';
+ const monthMode=calView==='month',prev=lang==='en'?'Previous month':lang==='km'?'ខែមុន':'上月',next=lang==='en'?'Next month':lang==='km'?'ខែបន្ទាប់':'下月';
+ host.innerHTML=(monthMode?'<button type="button" aria-label="'+prev+'" title="'+prev+'" onclick="monthNav(-1)">◀</button>':'')+'<label for="cal-month-select" style="white-space:nowrap">'+label+'</label><select id="cal-month-select" class="form-input" style="width:auto;min-width:90px;max-width:100%;flex:1" onchange="if(this.value!==\'\')calendarPickMonth(+this.value)">'+(calView==='year'?'<option value="" selected>'+(lang==='en'?'Choose a month':lang==='km'?'ជ្រើសរើសខែ':'直接選擇月份')+'</option>':'')+L().MONTHS.map((n,i)=>'<option value="'+i+'" '+(monthMode&&i===m?'selected':'')+'>'+(monthMode?curYear+' · ':'')+esc(n)+'</option>').join('')+'</select>'+(monthMode?'<button type="button" aria-label="'+next+'" title="'+next+'" onclick="monthNav(1)">▶</button>':'');
 }
 function calendarPickMonth(m){if(!Number.isInteger(m)||m<0||m>11)return;document.getElementById('view-month').dataset.month=String(m);selDate=null;analysisAnchor=new Date(curYear,m,1);setCalView('month');renderPeriodAnalysis();}
 
@@ -1616,12 +1617,7 @@ function renderMonthCal(){
   let curMonthView = calendarMonthIndex();
   const m=curMonthView, days=dimY(curYear,m), first=fdow(curYear,m);
   let html=`
-  <div class="week-nav">
-    <button onclick="monthNav(-1)">◀ 上月</button>
-    <div style="font-family:var(--font2);font-size:1rem;font-weight:700;color:var(--green);min-width:140px;text-align:center">${curYear}年 ${L().MONTHS[m]}</div>
-    <button onclick="monthNav(1)">下月 ▶</button>
-    <div style="margin-left:auto;font-size:.75rem;color:var(--text2)">${L().MONTHS[m]} · ${Array.from(HRACalendarModel.holidayDates(list)).filter(d=>d.startsWith(curYear+'-'+pad(m+1))).length} ${lang==='en'?'holiday days':lang==='km'?'ថ្ងៃឈប់':'天假'}</div>
-  </div>
+  <div style="font-size:.8rem;color:var(--text2);margin:2px 0 8px">${Array.from(HRACalendarModel.holidayDates(list)).filter(d=>d.startsWith(curYear+'-'+pad(m+1))).length} ${lang==='en'?'holiday days':lang==='km'?'ថ្ងៃឈប់':'天假'}</div>
   <div class="tbl-wrap">
   <div class="cal-grid" style="border:1px solid var(--border);border-radius:8px;overflow:hidden">`;
   L().WD.forEach((w,i)=>html+=`<div class="cal-wd${i===0||i===6?' we':''}" style="padding:8px 4px;font-size:.75rem">${w}</div>`);
