@@ -935,5 +935,51 @@ function scan(){if(panel&&(!panel.isConnected||panel.hidden||getComputedStyle(pa
 function queue(){if(queued)return;queued=true;requestAnimationFrame(()=>{queued=false;scan()})}window.VRTMenuFullscreen={scan,exit};new MutationObserver(rs=>{if(rs.some(r=>r.type==='childList'))queue()}).observe(d.body,{childList:true,subtree:true});scan();d.addEventListener('DOMContentLoaded',scan,{once:true});
 })();
 </script>
+<script id="hra-night-entry">
+/* Optional, isolated home menu. No game assets or render loop until explicitly expanded. */
+(()=>{
+ const d=document,bar=d.getElementById('vhs-bar');if(!bar||d.getElementById('hra-night'))return;
+ const host=d.createElement('section');host.id='hra-night';Object.assign(host.dataset,{fx:'off',vt:'off',noswipe:'1',nobrick:'1'});
+ bar.after(host);
+ const root=host.attachShadow({mode:'open'});
+ root.innerHTML=`<style>
+ :host{display:block;flex:none;min-width:0;width:100%;color:#f0fbff;font:600 14px/1.35 system-ui,"Noto Sans Khmer",sans-serif}
+ *{box-sizing:border-box} [hidden]{display:none!important}
+ .title{font:inherit;display:flex;width:100%;background:linear-gradient(113deg,#122c47,#141d36 65%,#282044);color:inherit;text-align:left;align-items:center;cursor:pointer;border:1px solid #577f99;border-radius:12px;gap:10px;padding:7px 10px;min-height:46px;touch-action:manipulation}
+ .title[aria-expanded=true]{border-radius:12px 12px 0 0;border-bottom:0}
+ .title svg{flex:none;width:29px;height:25px;color:#71f2ff;stroke-width:1.65;stroke-linejoin:round;stroke-linecap:round}
+ .title span{margin-left:auto;white-space:nowrap;font-size:12px;color:#a3eeff}.title b{font-size:13px}
+ .notice{padding:12px;background:#0b182b;text-align:center;display:block}
+ </style>
+ <button class="title" type="button" aria-controls="ride" aria-expanded="false"><svg viewBox="0 0 32 26" fill="none" stroke="currentColor" aria-hidden="true"><circle cx="6" cy="18" r="4.4"/><circle cx="26" cy="18" r="4.4"/><path d="M6 18l6-8h7l4-3 3 11M6 18h10l7-11M19 4l4 3m-11 3L4 8l3 3m5-1 4 8"/><path d="M1 4h9m-7 2h3" stroke="#ff7896"/></svg><b></b><span></span></button><div id="ride" hidden></div>`;
+ const btn=root.querySelector('.title'),body=root.querySelector('#ride');
+ const lang=()=>d.documentElement.lang.slice(0,2),t=(z,e,k)=>lang()==='en'?e:lang()==='km'?k:z;
+ const cards=()=>Array.from(d.querySelectorAll('.mod-grid a.mod-btn[href]')).map(a=>({name:a.querySelector('.mb-zh')?.textContent.trim()||a.textContent.trim(),href:a.href,go:()=>a.click()}));
+ let load,game;
+ function text(){btn.querySelector('b').textContent=t('3D 機車遊戲選單','3D Moto Ride','ជិះម៉ូតូ 3D');btn.querySelector('span').textContent=body.hidden?t('展開 ▾','Expand ▾','បើក ▾'):t('收起 ▴','Collapse ▴','បិទ ▴');btn.setAttribute('aria-expanded',String(!body.hidden));game?.translate()}
+ function close(){body.hidden=true;game?.destroy();game=null;body.replaceChildren();text()}
+ async function start(scroll){
+  if(!body.hidden)return;
+  body.hidden=false;text();
+  let notice=d.createElement('span');notice.className='notice';notice.textContent=t('載入賽道…','Loading circuit…','កំពុងផ្ទុក…');body.replaceChildren(notice);
+  try{
+   if(!window.HRANightRide)await (load ||= new Promise((ok,fail)=>{
+    let el=d.createElement('script');el.src='shared/hra-night-ride.js?v=20261215.1';el.onload=ok;el.onerror=()=>{load=null;el.remove();fail()};d.head.append(el)
+   }));
+   if(!notice.isConnected||body.hidden||game)return;
+   game=window.HRANightRide({host,body,root,t,cards,close});
+   if(scroll)requestAnimationFrame(()=>{if(!body.hidden)host.scrollIntoView({block:'start',behavior:'instant'})})
+  }catch(e){console.warn('HRA Night Ride',e);if(!body.hidden){notice.textContent=t('載入失敗，按此重試','Tap to retry','ព្យាយាមម្តងទៀត');notice.onclick=()=>{load=null;close();start(true)};body.replaceChildren(notice)}}
+ }
+ btn.onclick=()=>body.hidden?start(true):close();
+ const controls=bar.querySelectorAll('button');
+ controls[0]?.addEventListener('click',()=>start(false));controls[1]?.addEventListener('click',close);
+ window.addEventListener('hra:langchange',text);window.addEventListener('pagehide',close);text();
+ const url=new URL(location.href);
+ if(url.searchParams.get('ride')==='1'){
+  url.searchParams.delete('ride');history.replaceState(history.state,'',url);start(true)
+ }
+})();
+</script>
 </body>
 </html>
