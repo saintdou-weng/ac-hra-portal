@@ -6,6 +6,9 @@ const mix=(a,b,f)=>a+(b-a)*f,seeded=seed=>()=>((seed=(Math.imul(seed,1664525)+10
 const add=(a,b,s=1)=>a.map((x,i)=>x+b[i]*s),mul=(a,f)=>a.map(v=>v*f),unit=a=>mul(a,1/(hypot(...a)||1)),cross=([a,b,c],[x,y,z])=>[b*z-c*y,c*x-a*z,a*y-b*x];
 const lane=3.45,loop=864,eye=2.23,cam=5.56;
 const wrap=d=>((d%loop)+loop)%loop,relative=d=>wrap(d+loop/2)-loop/2;
+// Periodic motocross terrain and speed-dependent visual jump.
+function dirtHeight(d,x=0){const u=((d%36)+36)%36;const bump=(a,w,h)=>Math.abs(u-a)<w?h*(.5+.5*Math.cos(Math.PI*(u-a)/w)):0;return (bump(9,5,1.05)+bump(23,5.5,1.65)+bump(32,2.5,.34))*clamp((8-Math.abs(x))/2,0,1)}
+function dirtLift(d,speed){const u=((d%36)+36)%36,v=(u-23)/5.5;return v>0&&v<1?Math.sin(Math.PI*v)*Math.min(.82,Math.max(0,(speed||0)-4)*.055):0}
 const paints=[0xec1d38,0x03cce6,0xffad11],dots=['#ff5268','#39f0ff','#ffc444'];
 const stamp=t=>num(Math.floor(t/60))+':'+num(Math.floor(t%60))+'.'+num(Math.floor(t*100)%100);
 // Arc length table shared by road meshes, headlights, riders and the tracker.
@@ -30,6 +33,7 @@ function camera(s){
  let a=s.yaw,p=s.pitch,r=5.7-min(1.45,abs(sin(a))*1.45);
  s.axes=[sin(a),cos(a),sin(p),cos(p)];
  s.cam=[mix(s.camX,s.x,abs(sin(a/2)))-r*sin(a)*cos(p),.96+r*sin(p),-r*cos(a)*cos(p)];
+ if(s.dirt)s.cam[1]+=dirtHeight(s.d,s.x)+dirtLift(s.d,s.speed)*.5;
  s.f=min(s.h*.948,s.w*.621)*s.zoom;
  s.center=s.h*.58;
  s.horizon=clamp(s.center-s.f*Math.tan(p),s.h*.01,s.h*.95)
@@ -103,7 +107,7 @@ function meshes(upload){
   }
  }
  function ground(x,z,w,l,c,m){quad([x-w/2,.008,z+l/2],[x+w/2,.008,z+l/2],[x+w/2,.008,z-l/2],[x-w/2,.008,z-l/2],c,m)}
- let r=seeded(22),street=[];
+ let r=seeded(22),street=[],stadium=[];
  const dark=0x182337,chrome=0xc8d8e7,black=0x10131b,red=0xee162b,white=0xfaffff,teal=0x58f9ff;
  // Each street block is a contiguous section of the same curving road.
  for(let j=0;j<12;j++){
@@ -161,6 +165,25 @@ function meshes(upload){
    for(let s of [-1,1])box(s*7.29,2.88,15,.54,5.7,2.4,0x415378)
   }
   street.push(finish())
+ }
+ // Dirt arena: two adjacent 18m meshes match the continuous 36m terrain.
+ for(let j=0;j<2;j++){
+  for(let z=0;z<18;z+=.5)for(let x=-12;x<12;x+=1){
+   const v=(x,z)=>[x,dirtHeight(j*18+z,x)+.008,z];
+   quad(v(x,z),v(x+1,z),v(x+1,z+.5),v(x,z+.5),white,2);
+  }
+  for(let side of [-1,1]){
+   for(let z=.5;z<18;z+=1.5)box(side*6.1,.17+dirtHeight(j*18+z,6.1),z,.42,.28,1.1,Math.floor(z/1.5)%2?0xf4f2df:0xe84e45);
+   for(let tier=0;tier<5;tier++){
+    let x=side*(10.8+tier*1.8),y=.6+tier*.9;
+    box(x,y*.5,9,1.85,y,18,0x53606c);
+    for(let z=.35;z<18;z+=.7){let c=[0x758598,0xd2b15c,0x8e4c43,0x455e72,0xbec7c7][Math.floor(r()*5)];box(x,y+.18,z,1.3,.30,.49,c)}
+   }
+   box(side*9.65,.8,9,.15,1.6,18,0xbac7d1);
+   box(side*17.9,7.3,9,.28,14.6,.28,0x495767);
+   box(side*17.9,14.7,9,2.1,.42,.72,0xe4eef2,1);
+  }
+  stadium.push(finish())
  }
  // Profiled motorcycle body and tyre sidewalls.
  const bikes=[],steel=0x475169,carbon=0x202438;
@@ -368,7 +391,7 @@ function meshes(upload){
  }
  box(0,5.95,0,12.1,.42,.57,dark);box(0,5.83,-.314,12.11,.121,.02,teal,1);
  for(let i=0;i<24;i++)box(i*.5-5.75,6.18,0,.48,.32,.6,i%2?white:black);
- return {street,bikes,mech,beast,arrows,warning,token,gate:finish()}
+ return {street,stadium,bikes,mech,beast,arrows,warning,token,gate:finish()}
 }
 // A rapid extension followed by a drawn-out recovery, with alternating hits.
 function battle(c,t){
@@ -479,6 +502,13 @@ function engine(canvas){
    float dx=x-road.z;
    col*=1.-.83*exp(-dx*dx*1.9-loc.z*loc.z*.65);
    col+=vec3(.72,.026,.062)*exp(-abs(dx)*4.-abs(loc.z+1.37)*1.16)*(.4+grain)*(1.-day*.8);
+   if(road.w>.5){
+    float rut=pow(.5+.5*cos(x*15.+sin(z*.16)*.6),12.);
+    float grit=noise(floor(vec2(x*45.,z*40.)));
+    col=vec3(.54,.34,.19)*(mix(.68,1.25,day)+grit*.34-rut*.30);
+    col+=vec3(.14,.085,.04)*noise(floor(vec2(x*3.,z*2.)));
+    if(u>7.)col=mix(col,vec3(.28,.29,.29),smoothstep(7.,9.,u));
+   }
   }else if(tex.z>.5){
    col=c*(1.52-.56*day);
   }else{
@@ -504,7 +534,7 @@ function engine(canvas){
    let base=roadPos(state,0,z),a=heading(state.d+z)-heading(state.d),b=bend?heading(state.d+z+18)-heading(state.d):a;
    let end=bend?roadPos(state,0,z+18):[base[0]+18*sin(a),base[1]+18*cos(a)];
    gl.uniform4f(ends,...base,...end);gl.uniform4f(dirs,sin(a),cos(a),sin(b),cos(b));
-   gl.uniform4f(place,x,y,z,tilt);gl.bindBuffer(gl.ARRAY_BUFFER,v);
+   gl.uniform4f(place,x,y+(state.dirt&&!bend?dirtHeight(state.d+z,x):0),z,tilt);gl.bindBuffer(gl.ARRAY_BUFFER,v);
    fields.forEach((f,i)=>{gl.enableVertexAttribArray(f);gl.vertexAttribPointer(f,3,gl.FLOAT,false,36,i*12)});
    gl.drawArrays(gl.TRIANGLES,0,n)
   }
@@ -517,19 +547,19 @@ function engine(canvas){
    }
    gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
    state=s;
-   gl.uniform4f(lens,2*s.f/s.w,2*s.f/s.h,1-2*s.center/s.h,0);gl.uniform4f(road,wrap(s.d),s.camX,s.x,0);gl.uniform1f(day,+s.day);
+   gl.uniform4f(lens,2*s.f/s.w,2*s.f/s.h,1-2*s.center/s.h,0);gl.uniform4f(road,wrap(s.d),s.camX,s.x,s.dirt?1:0);gl.uniform1f(day,+s.day);
    gl.uniform4f(axis,...s.axes);gl.uniform3f(camPos,...s.cam);
    let index=Math.floor(s.d/18),back=s.axes[1]<0;
-   for(let j=index-(back?8:3);j<=index+(back?3:8);j++)mesh.street[(j%12+12)%12](0,0,j*18-s.d,0,true);
+   for(let j=index-(back?8:3);j<=index+(back?3:8);j++)(s.dirt?mesh.stadium[(j%2+2)%2]:mesh.street[(j%12+12)%12])(0,0,j*18-s.d,0,true);
    for(let z=s.next-s.d;z<120;z+=s.span)mesh.gate(0,0,z);
    for(let z=s.next-s.d-s.span;z>-120;z-=s.span)mesh.gate(0,0,z);
    for(let c of s.duels)if(abs(c.z-s.d)<102&&(c.z>=s.d-6||s.axes[1]<.37)&&!(c.hit&&c.z<s.d+2.2))encounter(mesh,c,s);
    for(let o of s.orbs)if(abs(o.z-s.d)<95)mesh.token(o.x,.084*sin(o.z+s.time*3),o.z-s.d);
    for(let v of s.rivals){
     let z=relative(v.d-s.d);
-    if(abs(z)<108&&hypot(v.x-s.cam[0],z-s.cam[2])>1.18)mesh.bikes[v.paint](v.x,.014*sin(v.d*1.32)+abs(v.lean)*.035,z,v.lean)
+    if(abs(z)<108&&hypot(v.x-s.cam[0],z-s.cam[2])>1.18)mesh.bikes[v.paint](v.x,.014*sin(v.d*1.32)+abs(v.lean)*.035+(s.dirt?dirtLift(v.d,v.speed):0),z,v.lean)
    }
-   mesh.bikes[s.paint](s.x,.014*sin(s.d*1.32)+abs(s.lean)*.035,0,s.lean)
+   mesh.bikes[s.paint](s.x,.014*sin(s.d*1.32)+abs(s.lean)*.035+(s.dirt?dirtLift(s.d,s.speed):0),0,s.lean)
   },
   dispose(){buffers.forEach(b=>gl.deleteBuffer(b));gl.deleteTexture(texture);gl.getAttachedShaders(prog).forEach(p=>gl.deleteShader(p));gl.deleteProgram(prog);gl.getExtension('WEBGL_lose_context')?.loseContext()}
  }
@@ -554,6 +584,7 @@ function flare(g,x,y,r,c,a){
  let f=g.createRadialGradient(x,y,0,x,y,r);f.addColorStop(0,c);f.addColorStop(.32,c+'66');f.addColorStop(1,c+'00');g.globalAlpha=a;g.fillStyle=f;g.fillRect(x-r,y-r,2*r,2*r);g.globalAlpha=1
 }
 function project(s,x,y,z){
+ if(s.dirt)y+=dirtHeight(s.d+z,x);
  if(!s.gl){
   let f=s.f/max(.17,z+cam);
   return [s.w*.5+(x+curve(wrap(s.d),z)-s.camX)*f,s.horizon+(eye-y)*f,f]
@@ -571,10 +602,10 @@ function fallback(g,s){
  const pt=(x,y,d)=>project(s,x,y,d-s.d);
  for(let i=Math.floor(s.d/3)+29;i>=Math.floor(s.d/3)-1;i--){
   let d=i*3;
-  poly(day?'#525e71':'#1a1b35',pt(-11,0,d),pt(11,0,d),pt(11,0,d+3.1),pt(-11,0,d+3.1));
+  poly(s.dirt?(i%2?'#91623e':'#815435'):day?'#525e71':'#1a1b35',pt(-11,0,d),pt(11,0,d),pt(11,0,d+3.1),pt(-11,0,d+3.1));
   for(let side of [-1,1]){
    let x=8*side,top=8+abs(Math.floor(i/4)%6)*2;
-   poly(day?'#516f8a':'#10122c',pt(x,0,d),pt(x,top,d),pt(x,top,d+3.1),pt(x,0,d+3.1));
+   poly(s.dirt?'#64717a':day?'#516f8a':'#10122c',pt(x,0,d),pt(x,top,d),pt(x,top,d+3.1),pt(x,0,d+3.1));
    for(let a=1;a<top-1;a+=2)poly(day?'#a5cbe6':a===1&&i%3?'#e75898':i%3?'#407fa5':'#dcb277',pt(x,a,d+.3),pt(x,a+1,d+.3),pt(x,a+1,d+2.8),pt(x,a,d+2.8));
    for(let line of i%2?[5.65,1.725]:[5.65])poly('#a7c9dc',pt(side*line,0,d),pt(side*(line+.1),0,d),pt(side*(line+.1),0,d+3),pt(side*line,0,d+3))
   }
@@ -598,7 +629,7 @@ function fallback(g,s){
  for(let o of s.orbs){let [x,y,k]=pt(o.x,1.32,o.z);if(k>0){g.strokeStyle='#ffd135';g.lineWidth=max(1,.1*k);g.beginPath();g.arc(x,y,1.26*k,0,T);g.stroke()}}
  for(let rider of [...s.rivals,s].sort((a,b)=>b.d-a.d)){
  let z=relative(rider.d-s.d);if(z< -2)continue;
- let [x,y,k]=project(s,rider.x,0,z);
+ let [x,y,k]=project(s,rider.x,s.dirt?dirtLift(rider.d,rider.speed):0,z);
  g.save();g.translate(x,y);g.scale(k,k);g.rotate(rider.lean);
  const oval=(x,y,w,h,c)=>{g.fillStyle=c;g.beginPath();g.ellipse(x,y,w,h,0,0,T);g.fill()};
  oval(0,-.33,.17,.38,'#0b0d17');oval(0,-.78,.38,.38,dots[rider.paint]);oval(0,-1.24,.365,.36,'#14182f');
@@ -738,13 +769,13 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
  const q=s=>body.querySelector(s),op=k=>q('[data-op='+k+']');
  const key='ac_hra_home_nightride_v1',read=()=>{try{return JSON.parse(localStorage.getItem(key))||{}}catch{return {}}};
  const pref=read(),records=pref.records&&typeof pref.records==='object'?pref.records:{};
- const s={zoom:1,yaw:0,pitch:.224,paint:[0,1,2].includes(pref.paint)?pref.paint:0,count:[1,2,3].includes(pref.count)?pref.count:1,laps:[0,3,5,10].includes(pref.laps)?pref.laps:3,w:0,h:0,day:pref.day===true,mode:['play','tour','stop'].includes(pref.mode)?pref.mode:'play',difficulty:[-1,0,1,2].includes(pref.difficulty)?pref.difficulty:0};
+ const s={dirt:pref.course!=='city',zoom:1,yaw:0,pitch:.224,paint:[0,1,2].includes(pref.paint)?pref.paint:0,count:[1,2,3].includes(pref.count)?pref.count:1,laps:[0,3,5,10].includes(pref.laps)?pref.laps:3,w:0,h:0,day:pref.day===true,mode:['play','tour','stop'].includes(pref.mode)?pref.mode:'play',difficulty:[-1,0,1,2].includes(pref.difficulty)?pref.difficulty:0};
  if(matchMedia('(prefers-reduced-motion: reduce)').matches&&!pref.mode)s.mode='stop';
  let run=false,dead=false,raf=0,last=null,visible=true,ready=true,finished=false,steerTime=0,scoreBest=Math.max(0,Number(pref.best)||0),modules=[],previous=-1;
- function save(){try{localStorage.setItem(key,JSON.stringify({day:s.day,mode:s.mode,difficulty:s.difficulty,best:scoreBest,records,paint:s.paint,count:s.count,laps:s.laps}))}catch{}}
+ function save(){try{localStorage.setItem(key,JSON.stringify({course:s.dirt?'dirt':'city',day:s.day,mode:s.mode,difficulty:s.difficulty,best:scoreBest,records,paint:s.paint,count:s.count,laps:s.laps}))}catch{}}
  body.innerHTML=`<style>${css}</style>
  <div class="tools"><select name="sky"></select><select name="mode"></select><select name="pace"></select><button data-op="reset">${icon('reset')}</button><button data-op="full">${icon('full')}</button><button data-op="close">${icon('close')}</button></div>
- <div class="tools race"><select name="paint"></select><select name="count"></select><select name="laps"></select><button data-op="orbit">360°</button><button data-op="minus">−</button><button data-op="home">100%</button><button data-op="plus">+</button></div>
+ <div class="tools race"><select name="course"></select><select name="paint"></select><select name="count"></select><select name="laps"></select><button data-op="orbit">360°</button><button data-op="minus">−</button><button data-op="home">100%</button><button data-op="plus">+</button></div>
  <div class="scene" tabindex="0"><canvas class="sky"></canvas><canvas class="world"></canvas><canvas class="light"></canvas>
  <div class="hud"><div class="topline"><span class="badge"></span><a class="sign"><span></span><i></i><svg style='width:13px;height:13px;flex:none' viewBox='0 0 24 24' aria-hidden='true'><path d='M5 19L19 5M5 5h14v14'/></svg></a><span class="power"><b></b></span></div><span class="clock"></span>
  <span class="cue" hidden></span><span class="prompt" hidden></span><div class="meter"><b></b>km/h</div><div class="score"><small></small><span></span></div><div class="progress"><i></i></div></div>
@@ -816,6 +847,7 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
    else{pin=-1;if(s.mode==='tour')play();else{ui();draw()}}
   };
   select('pace',t('速度','Pace','ល្បឿន'),[[-1,t('緩行','Crawl','យឺតណាស់')],[0,t('慢速','Slow','យឺត')],[1,t('標準','Normal','ធម្មតា')],[2,t('快速','Fast','លឿន')]],s.difficulty).onchange=e=>{s.difficulty=+e.target.value;if(!ready)s.aided=true;save();ui()};
+  select('course',t('賽道','Circuit','ទីលាន'),[['dirt',t('越野賽場','Motocross arena','ទីលានម៉ូតូ')],['city',t('城市賽道','City circuit','ផ្លូវទីក្រុង')]],s.dirt?'dirt':'city').onchange=e=>{s.dirt=e.target.value==='dirt';save();reset();resize()};
   select('paint',t('車款','Bike','ម៉ូតូ'),[[0,t('赤焰','Blaze','ក្រហម')],[1,t('冰藍','Frost','ខៀវ')],[2,t('金翼','Gold','មាស')]],s.paint).onchange=e=>{
    s.paint=+e.target.value;s.rivals.forEach(v=>v.paint=(s.paint+v.id)%3);save();ui();draw()
   };
@@ -831,7 +863,7 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   previous=i;if(!run)sign.href=modules[i].href;set(q('.sign span'),modules[i].name);sign.title=modules[i].name;
   for(let [j,a] of Array.from(q('.links').children).entries())if(j===i)a.setAttribute('aria-current','step');else a.removeAttribute('aria-current')
  }
- const recordKey=()=>['clash',s.laps,s.count,s.difficulty].join('-');
+ const recordKey=()=>[s.dirt?'dirt':'clash',s.laps,s.count,s.difficulty].join('-');
  function rank(){return 1+s.rivals.filter(v=>v.finish&&v.finish<s.time||!v.finish&&v.d>s.d+.001).length}
  function reset(){
   run=false;ready=true;finished=false;last=null;steerTime=0;pin=-1;previous=-1;cancelAnimationFrame(raf);raf=0;
@@ -1025,7 +1057,7 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   for(let o of s.orbs)if(o.z-d>1&&o.z-d<62){
    let [x,y,k]=project(s,o.x,1.33+.084*sin(o.z+s.time*3),o.z-d);flare(g,x,y,k*1.37,'#ffd026',day?.12:.215)
   }
-  if(!day){
+  if(!day&&!s.dirt){
    for(let i=Math.ceil((d-7)/18);i*18+7-d<67;i++)for(let side of [-1,1]){
     let [x,y,k]=project(s,side*4.83,6.28,i*18+7-d);flare(g,x,y,1.74*k,'#a1e6ff',.63)
    }
