@@ -771,10 +771,10 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
  const q=s=>body.querySelector(s),op=k=>q('[data-op='+k+']');
  const key='ac_hra_home_nightride_v1',read=()=>{try{return JSON.parse(localStorage.getItem(key))||{}}catch{return {}}};
  const pref=read(),records=pref.records&&typeof pref.records==='object'?pref.records:{};
- const s={dirt:pref.course!=='city',zoom:1,yaw:0,pitch:.224,paint:[0,1,2].includes(pref.paint)?pref.paint:0,count:Number.isInteger(pref.count)&&pref.count>=1&&pref.count<=10?pref.count:6,laps:[0,3,5,10].includes(pref.laps)?pref.laps:3,w:0,h:0,day:pref.day===true,mode:['play','tour','stop'].includes(pref.mode)?pref.mode:'play',difficulty:[-1,0,1,2].includes(pref.difficulty)?pref.difficulty:0};
+ const s={dirt:pref.course!=='city',zoom:1,yaw:0,pitch:.224,paint:[0,1,2].includes(pref.paint)?pref.paint:0,count:pref.raceRevision===2&&Number.isInteger(pref.count)&&pref.count>=1&&pref.count<=10?pref.count:6,laps:[0,3,5,10].includes(pref.laps)?pref.laps:3,w:0,h:0,day:pref.day===true,mode:['play','tour','stop'].includes(pref.mode)?pref.mode:'play',difficulty:[-1,0,1,2].includes(pref.difficulty)?pref.difficulty:0};
  if(matchMedia('(prefers-reduced-motion: reduce)').matches&&!pref.mode)s.mode='stop';
  let run=false,dead=false,raf=0,last=null,visible=true,ready=true,finished=false,steerTime=0,scoreBest=Math.max(0,Number(pref.best)||0),modules=[],previous=-1;
- function save(){try{localStorage.setItem(key,JSON.stringify({course:s.dirt?'dirt':'city',day:s.day,mode:s.mode,difficulty:s.difficulty,best:scoreBest,records,paint:s.paint,count:s.count,laps:s.laps}))}catch{}}
+ function save(){try{localStorage.setItem(key,JSON.stringify({raceRevision:2,course:s.dirt?'dirt':'city',day:s.day,mode:s.mode,difficulty:s.difficulty,best:scoreBest,records,paint:s.paint,count:s.count,laps:s.laps}))}catch{}}
  body.innerHTML=`<style>${css}</style>
  <div class="tools"><select name="sky"></select><select name="mode"></select><select name="pace"></select><button data-op="reset">${icon('reset')}</button><button data-op="full">${icon('full')}</button><button data-op="close">${icon('close')}</button></div>
  <div class="tools race"><select name="course"></select><select name="paint"></select><select name="count"></select><select name="laps"></select><button data-op="orbit">360°</button><button data-op="minus">−</button><button data-op="home">100%</button><button data-op="plus">+</button></div>
