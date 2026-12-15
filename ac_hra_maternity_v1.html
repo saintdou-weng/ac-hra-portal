@@ -340,6 +340,9 @@ tbody tr:hover{background:#f8fafc}
   <div id="med-kpi" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
   <div id="med-report" class="sect" style="display:none"><h3>🗂 <span data-t="c_rpt">期間報表 Period Report</span>
       <span class="ml-auto text-[10px] font-normal text-slate-400" data-t="c_rpt2">點一列看那個月的卡（人數／金額明細）</span></h3><div class="p-1" id="med-report-body"></div></div>
+  <div class="sect"><h3>📦 <span id="med-stock-title">藥品庫存及領用 Medicine Stock &amp; Usage</span>
+      <span class="ml-auto text-[10px] font-normal text-slate-400" id="med-stock-note"></span></h3>
+    <div class="tbl-wrap" id="med-stock-tbl"></div></div>
   <div class="sect"><h3>💊 <span data-t="t_meddet">醫療採購明細 Medical Purchase Records</span></h3>
     <div id="med-cards" class="p-2"></div>
     <div class="tbl-wrap hc-hide-m" id="med-tbl"></div></div>
@@ -2387,8 +2390,51 @@ function renderMed(){
       h+='<tr><td class="jmono">'+esc(r.period||'—')+'</td><td>'+esc(r.item||r.name||'—')+' '+maternityEvidenceLinks(ev)+'</td><td>'+esc(r.productName||'—')+'</td><td>'+esc(r.description||'—')+'</td><td class="text-right jmono">'+fmt(r.inStock||0)+'</td><td class="text-right jmono">'+fmt(r.quantity||0)+'</td><td>'+esc(r.unit||'—')+'</td><td class="text-right jmono">$'+fmt(r.unitPrice||0)+'</td><td class="text-right jmono font-semibold">$'+fmt(r.amount||0)+'</td><td class="text-[10px] text-slate-400">'+esc(r.sourceFile||r.source||'—')+'</td><td class="no-print"><button onclick="openMedical(\''+esc(r.id)+'\')" class="text-xs text-slate-600" title="'+L('編輯','Edit','កែ')+'">✏️</button> <button onclick="openMedicalEvidence(\''+esc(r.id)+'\')" class="text-xs text-cyan-600" title="'+L('藥品共用照片／PDF','Shared item photo / PDF','រូបភាពថ្នាំរួម')+'">📷</button> <button onclick="deleteMedical(\''+esc(r.id)+'\')" class="text-xs text-rose-400 hover:text-rose-700" title="'+L('刪除','Delete')+'">🗑</button></td></tr>';});
     h+='</tbody></table>';setHtml('med-tbl',h);
     medCards(rows);
+    renderMedStock();
     matRpt('med');
   }catch(e){console.error('[renderMed]',e);}
+}
+
+/* 09.10 藥品庫存及領用（2026-12-15 Paul：放 HRA）。只讀現有資料，不另存：
+   盤點庫存＝最近一次醫療採購表的 In stock；到貨後可用＝盤點＋訂購；
+   上期領用（估）＝上一次（盤點＋訂購）−這一次盤點，兩次都有才算，不夠就顯示「—」。
+   看診提到次數＝最近採購月起，看診「用藥」欄寫到這個藥名的人次，只是參考，不是數量。 */
+function medStockPlan(med,clinic,fq,fd){
+  var by={};
+  (med||[]).forEach(function(r){
+    if(fd&&fd.length&&!fd.some(function(v){return rowGroupMatches(r,v);}))return;
+    if(fq&&((r.item||r.name||'')+' '+(r.productName||'')+' '+(r.description||'')).toLowerCase().indexOf(fq)<0)return;
+    var k=medicineCatalogKey(r),p=String(r.period||r.payMonth||'');if(!k||k==='¦'||!/^\d{4}-\d{2}/.test(p))return;p=p.slice(0,7);
+    var g=by[k]||(by[k]={k:k,item:r.item||r.name||'',product:r.productName||'',unit:r.unit||'',m:{}});
+    var x=g.m[p]||(g.m[p]={p:p,stock:0,qty:0,hasStock:false});
+    if(r.inStock!==undefined&&r.inStock!==null&&r.inStock!==''){x.stock+=(+r.inStock||0);x.hasStock=true;}
+    x.qty+=(+r.quantity||0);if(!g.unit&&r.unit)g.unit=r.unit;
+  });
+  var visits=(clinic||[]).filter(function(r){return r.type==='clinic_visit'&&r.medications;});
+  return Object.keys(by).map(function(k){
+    var g=by[k],ms=Object.keys(g.m).sort(),last=g.m[ms[ms.length-1]],prev=ms.length>1?g.m[ms[ms.length-2]]:null;
+    var used=null;if(prev&&prev.hasStock&&last.hasStock){var u=prev.stock+prev.qty-last.stock;if(u>=0)used=u;}
+    var nm=String(g.item||'').toLowerCase().trim(),mention=0;
+    if(nm.length>=3)visits.forEach(function(v){if(clinicDateOf(v)>=last.p&&String(v.medications).toLowerCase().indexOf(nm)>=0)mention++;});
+    var avail=last.hasStock?last.stock+last.qty:null;
+    return {k:k,item:g.item,product:g.product,unit:g.unit,month:last.p,stock:last.hasStock?last.stock:null,qty:last.qty,avail:avail,used:used,prevMonth:prev?prev.p:'',mention:mention,low:(avail!==null&&used!==null&&used>0&&avail<used)};
+  }).sort(function(a,b){return (b.low-a.low)||String(a.item).localeCompare(String(b.item));});
+}
+function renderMedStock(){
+  try{
+    if(!el('med-stock-tbl'))return;
+    var fd=hraMultiVals('f-med-dept'),fq=(el('f-med-q')?(el('f-med-q').value||''):'').trim().toLowerCase();
+    var rows=medStockPlan(MED,CLINIC,fq,fd),low=rows.filter(function(r){return r.low;}).length;
+    setTxt('med-stock-title',L('藥品庫存及領用','Medicine stock & usage','ស្តុក និងការប្រើថ្នាំ'));
+    setTxt('med-stock-note',rows.length?(fmt0(rows.length)+' '+L('種藥品','items','មុខ')+(low?' · ⚠️ '+low+' '+L('項可能不夠','may run short','អាចមិនគ្រប់'):'')+' · '+L('依醫療採購表的庫存欄計算','from the purchase sheet stock column','ពីជួរស្តុក')):'');
+    var u=function(v){return v===null?'<span class="text-slate-300">—</span>':fmt0(v);};
+    var h='<table><thead><tr><th>'+L('藥品','Item','ថ្នាំ')+'</th><th>'+L('產品','Product','ផលិតផល')+'</th><th>'+L('最近採購月','Latest month','ខែចុងក្រោយ')+'</th><th class="text-right">'+L('盤點庫存','Counted stock','ស្តុករាប់')+'</th><th class="text-right">'+L('訂購','Ordered','បញ្ជាទិញ')+'</th><th class="text-right">'+L('到貨後可用','Available after delivery','អាចប្រើ')+'</th><th class="text-right">'+L('上期領用（估）','Used last period (est.)','បានប្រើ (ប៉ាន់)')+'</th><th class="text-right">'+L('看診提到','Visits mentioning','ការពិនិត្យ')+'</th><th>'+L('單位','Unit','ឯកតា')+'</th></tr></thead><tbody>';
+    if(!rows.length)h+='<tr><td colspan="9" class="text-center text-slate-400 py-6">'+L('還沒有醫療採購資料，匯入醫療採購表後會自動算庫存','No medical purchase data yet','មិនទាន់មានទិន្នន័យ')+'</td></tr>';
+    rows.forEach(function(r){
+      h+='<tr'+(r.low?' style="background:#fffbeb"':'')+'><td>'+(r.low?'⚠️ ':'')+esc(r.item||'—')+'</td><td>'+esc(r.product||'—')+'</td><td class="jmono">'+esc(r.month)+'</td><td class="text-right jmono">'+u(r.stock)+'</td><td class="text-right jmono">'+fmt0(r.qty)+'</td><td class="text-right jmono font-semibold">'+u(r.avail)+'</td><td class="text-right jmono" title="'+esc(r.prevMonth?r.prevMonth+' → '+r.month:'')+'">'+u(r.used)+'</td><td class="text-right jmono">'+(r.mention?fmt0(r.mention):'<span class="text-slate-300">—</span>')+'</td><td>'+esc(r.unit||'—')+'</td></tr>';
+    });
+    h+='</tbody></table>';setHtml('med-stock-tbl',h);
+  }catch(e){console.error('[renderMedStock]',e);}
 }
 
 /* 2026-11-17 Paul：手機改卡片清單＋連續瀏覽（像 PSJHR 員工頁）；年／全部按月分組、月按部門分組 */
