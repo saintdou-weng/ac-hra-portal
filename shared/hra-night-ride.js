@@ -9,6 +9,8 @@ const wrap=d=>((d%loop)+loop)%loop,relative=d=>wrap(d+loop/2)-loop/2;
 // Periodic motocross terrain and speed-dependent visual jump.
 function dirtHeight(d,x=0){const u=((d%36)+36)%36;const bump=(a,w,h)=>Math.abs(u-a)<w?h*(.5+.5*Math.cos(Math.PI*(u-a)/w)):0;return (bump(9,5,1.05)+bump(23,5.5,1.65)+bump(32,2.5,.34))*clamp((8-Math.abs(x))/2,0,1)}
 function dirtLift(d,speed){const u=((d%36)+36)%36,v=(u-23)/5.5;return v>0&&v<1?Math.sin(Math.PI*v)*Math.min(.82,Math.max(0,(speed||0)-4)*.055):0}
+function raceGrid(j){return {target:([-1,1,0])[(j-1)%3],d:-Math.floor((j+1)/3)*3.8-((j+1)%3===0?3.8:0)}}
+function dirtPace(pace,throttle){return pace*Math.max(.35,Math.min(1.75,throttle))}
 const paints=[0xec1d38,0x03cce6,0xffad11],dots=['#ff5268','#39f0ff','#ffc444'];
 const stamp=t=>num(Math.floor(t/60))+':'+num(Math.floor(t%60))+'.'+num(Math.floor(t*100)%100);
 // Arc length table shared by road meshes, headlights, riders and the tracker.
@@ -769,10 +771,10 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
  const q=s=>body.querySelector(s),op=k=>q('[data-op='+k+']');
  const key='ac_hra_home_nightride_v1',read=()=>{try{return JSON.parse(localStorage.getItem(key))||{}}catch{return {}}};
  const pref=read(),records=pref.records&&typeof pref.records==='object'?pref.records:{};
- const s={dirt:pref.course!=='city',zoom:1,yaw:0,pitch:.224,paint:[0,1,2].includes(pref.paint)?pref.paint:0,count:[1,2,3].includes(pref.count)?pref.count:1,laps:[0,3,5,10].includes(pref.laps)?pref.laps:3,w:0,h:0,day:pref.day===true,mode:['play','tour','stop'].includes(pref.mode)?pref.mode:'play',difficulty:[-1,0,1,2].includes(pref.difficulty)?pref.difficulty:0};
+ const s={dirt:pref.course!=='city',zoom:1,yaw:0,pitch:.224,paint:[0,1,2].includes(pref.paint)?pref.paint:0,count:pref.raceRevision===2&&Number.isInteger(pref.count)&&pref.count>=1&&pref.count<=10?pref.count:6,laps:[0,3,5,10].includes(pref.laps)?pref.laps:3,w:0,h:0,day:pref.day===true,mode:['play','tour','stop'].includes(pref.mode)?pref.mode:'play',difficulty:[-1,0,1,2].includes(pref.difficulty)?pref.difficulty:0};
  if(matchMedia('(prefers-reduced-motion: reduce)').matches&&!pref.mode)s.mode='stop';
  let run=false,dead=false,raf=0,last=null,visible=true,ready=true,finished=false,steerTime=0,scoreBest=Math.max(0,Number(pref.best)||0),modules=[],previous=-1;
- function save(){try{localStorage.setItem(key,JSON.stringify({course:s.dirt?'dirt':'city',day:s.day,mode:s.mode,difficulty:s.difficulty,best:scoreBest,records,paint:s.paint,count:s.count,laps:s.laps}))}catch{}}
+ function save(){try{localStorage.setItem(key,JSON.stringify({raceRevision:2,course:s.dirt?'dirt':'city',day:s.day,mode:s.mode,difficulty:s.difficulty,best:scoreBest,records,paint:s.paint,count:s.count,laps:s.laps}))}catch{}}
  body.innerHTML=`<style>${css}</style>
  <div class="tools"><select name="sky"></select><select name="mode"></select><select name="pace"></select><button data-op="reset">${icon('reset')}</button><button data-op="full">${icon('full')}</button><button data-op="close">${icon('close')}</button></div>
  <div class="tools race"><select name="course"></select><select name="paint"></select><select name="count"></select><select name="laps"></select><button data-op="orbit">360°</button><button data-op="minus">−</button><button data-op="home">100%</button><button data-op="plus">+</button></div>
@@ -781,7 +783,7 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
  <span class="cue" hidden></span><span class="prompt" hidden></span><div class="meter"><b></b>km/h</div><div class="score"><small></small><span></span></div><div class="progress"><i></i></div></div>
  <div class="cover" hidden><b></b><span></span><div class="results"></div><button></button></div></div>
  <div class="ctrl"><button data-op="left">${icon('left')}<span></span></button><button data-op="go"></button><button data-op="right"><span></span>${icon('right')}</button></div>
- <div class="tools action-tools"><button data-op="fire"></button><button data-op="kick"></button></div><div class="guide"><span></span><b></b></div><div class="dock"><nav class="links"></nav><div class="assist"><strong><span></span><b></b></strong><section>${[0,1,2].map(i=>'<button type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span></span></button>').join('')}</section><em></em></div></div>`;
+ <div class="tools action-tools"><button data-op="fire"></button><button data-op="kick"></button><button data-op="accelerate"></button><button data-op="brake"></button></div><div class="guide"><span></span><b></b></div><div class="dock"><nav class="links"></nav><div class="assist"><strong><span></span><b></b></strong><section>${[0,1,2].map(i=>'<button type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span></span></button>').join('')}</section><em></em></div></div>`;
  const scene=q('.scene'),canvas=q('.world'),lights=q('.light'),g=lights.getContext('2d'),label=q('.prompt'),sign=q('.sign'),cover=q('.cover');
  const abort=new AbortController(),on=(el,ev,fn,opts={})=>el.addEventListener(ev,fn,{...opts,signal:abort.signal});
  let renderer=null;
@@ -802,7 +804,8 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   op('go').innerHTML=icon(action)+(run?t('暫停','Pause','ផ្អាក'):finished?t('重玩','Replay','លេងម្តងទៀត'):still?t('開始玩','Play','លេង'):ready?(tour?t('試騎','Tour','ជិះកម្សាន្ត'):t('開始玩','Play','លេង')):t('繼續','Resume','បន្ត'));
   setView();
   op('fire').textContent=t('射擊','Fire','បាញ់');op('kick').textContent=t('側踢','Side kick','ទាត់');
-  op('fire').disabled=op('kick').disabled=s.mode==='stop'||finished;
+  op('fire').hidden=op('kick').hidden=s.dirt;op('fire').style.display=op('kick').style.display=s.dirt?'none':'';op('fire').disabled=op('kick').disabled=s.dirt||s.mode==='stop'||finished;
+  op('accelerate').style.display=op('brake').style.display=s.dirt?'':'none';op('accelerate').textContent=t('加速 +','Throttle +','បង្កើនល្បឿន')+' '+Math.round((s.throttle||1)*100)+'%';op('brake').textContent=t('減速 −','Brake −','បន្ថយល្បឿន');
   lockMenu();
   set(q('.guide span'),view&&renderer?t('拖曳旋轉，雙指縮放，點百分比回正','Drag to orbit · pinch to zoom · % resets','អូសបង្វិល · ពង្រីកដោយម្រាមពីរ'):run?t('騎乘中已鎖定分頁，按暫停開啟','Pause to unlock module links','ផ្អាកដើម្បីបើកម៉ឺនុយ'):still?t('靜態選單，點下方分頁','Static · tap any module','ជ្រើសម៉ឺនុយខាងក្រោម'):t('點畫面左、右側換道，跟著青色箭頭走','Tap left or right · follow the teal arrows','ចុចឆ្វេង ឬស្តាំ តាមព្រួញ'));
   set(q('.assist em'),tour?t('自動避讓中，可點車道接手','Autopilot · tap a lane to steer','បើកស្វ័យប្រវត្តិ'):t('點選車道移動，白框是目前方向','Tap a lane · white marks your choice','ចុចដើម្បីប្តូរផ្លូវ'));
@@ -851,7 +854,7 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   select('paint',t('車款','Bike','ម៉ូតូ'),[[0,t('赤焰','Blaze','ក្រហម')],[1,t('冰藍','Frost','ខៀវ')],[2,t('金翼','Gold','មាស')]],s.paint).onchange=e=>{
    s.paint=+e.target.value;s.rivals.forEach(v=>v.paint=(s.paint+v.id)%3);save();ui();draw()
   };
-  select('count',t('含自己，切換重新起跑','Racers including you · restarts','ចំនួនម៉ូតូ'),[1,2,3].map(n=>[n,n+t(' 台',n===1?' bike':' bikes',' គ្រឿង')]),s.count).onchange=e=>{s.count=+e.target.value;save();reset()};
+  select('count',t('含自己，切換重新起跑','Racers including you · restarts','ចំនួនម៉ូតូ'),Array.from({length:10},(_,i)=>i+1).map(n=>[n,n+t(' 台',n===1?' bike':' bikes',' គ្រឿង')]),s.count).onchange=e=>{s.count=+e.target.value;save();reset()};
   select('laps',t('圈數，切換重新起跑','Laps · restarts','ចំនួនជុំ'),[3,5,10,0].map(n=>[n,n?n+t(' 圈',' laps',' ជុំ'):t('無限','∞','∞')]),s.laps).onchange=e=>{s.laps=+e.target.value;save();reset()};
   ui();if(s.w)draw()
  }
@@ -868,11 +871,11 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
  function reset(){
   run=false;ready=true;finished=false;last=null;steerTime=0;pin=-1;previous=-1;cancelAnimationFrame(raf);raf=0;
   Object.assign(s,{x:0,camX:0,target:0,d:0,time:0,speed:0,score:0,caught:0,combo:0,lean:0,blocked:0,hit:0,flash:0,boost:0,
-   stage:0,duels:[],orbs:[],actionCd:0,actionFlash:0,actionKind:'',actionTarget:null,batch:0,span:loop/Math.max(1,modules.length),crossing:0,fastest:0,lap:1,showLap:0,aided:false,rivals:[],lastLane:0});
+   stage:0,duels:[],orbs:[],throttle:1,actionCd:0,actionFlash:0,actionKind:'',actionTarget:null,batch:0,span:loop/Math.max(1,modules.length),crossing:0,fastest:0,lap:1,showLap:0,aided:false,rivals:[],lastLane:0});
   s.next=s.span;
   for(let j=1;j<s.count;j++){
-   let side=j===1?-1:1;
-   s.rivals.push({id:j,paint:(s.paint+j)%3,x:side*lane,target:side,d:0,speed:0,lean:0,finish:0})
+   let grid=raceGrid(j),side=grid.target;
+   s.rivals.push({id:j,paint:(s.paint+j)%3,x:side*lane,target:side,d:grid.d,speed:0,lean:0,finish:0})
   }
   populate();ui();draw()
  }
@@ -881,10 +884,11 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
  const route=[-1,0,1,1,0,-1,-1,0,1,1,0,-1];
  function layout(i){
   let id=(i%12+12)%12,free=route[id];
-  let lanes=free===0?[id===4?1:-1]:free===-1?[0,1]:[-1,0];
+  let lanes=s.dirt?[]:free===0?[id===4?1:-1]:free===-1?[0,1]:[-1,0];
   return {id,free,lanes,z:i*72+26,passed:false}
  }
  function populate(){
+  if(s.dirt)return;
   while(s.batch*72<s.d+148){
    let c=layout(s.batch++);
    s.duels.push(c);
@@ -908,7 +912,7 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
  }
  /* Arcade-only actions. Assisted rounds do not overwrite normal race bests. */
  function action(kind){
-  if(s.mode==='stop'||finished||s.actionCd>0)return;
+  if(s.dirt||s.mode==='stop'||finished||s.actionCd>0)return;
   if(!run)play();
   const opts=[];
   for(const c of s.duels){const z=c.z-s.d;if(c.hit||z<-.8||z>(kind==='fire'?24:3.2))continue;
@@ -921,6 +925,7 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   else if(target?.v){target.v.actionSlow=1.25;s.score+=25}
   draw();
  }
+ function throttle(step){if(!s.dirt||finished)return;if(!run)play();s.throttle=clamp(s.throttle+step,.35,1.75);s.aided=true;ui()}
  function steer(v,dt){
   let old=v.x;
   v.x=mix(v.x,v.target*lane,1-Math.exp(-(s.difficulty<=0?4.7:6.3)*dt));
@@ -971,9 +976,9 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   let tour=s.mode==='tour',pace=[3.5,6,12,20][s.difficulty+1],limit=s.laps?loop*s.laps:Infinity;
   if(tour)s.aided=true;
   for(let v of s.rivals)opponent(v,dt,pace,limit);
-  let corner=abs(heading(s.d+13)-heading(s.d)),goal=pace*(1-.16*corner)*(s.blocked>0?.48:s.boost>0&&s.difficulty>0?1.055:1);
+  let corner=abs(heading(s.d+13)-heading(s.d)),goal=(s.dirt?dirtPace(pace,s.throttle):pace)*(1-.16*corner)*(s.blocked>0?.48:s.boost>0&&s.difficulty>0?1.055:1);
   s.speed=mix(s.speed,goal,1-Math.exp(-3.6*dt));let dist=s.speed*dt;s.d+=dist;
-  if(tour&&steerTime<s.time){
+  if(tour&&!s.dirt&&steerTime<s.time){
    let c=ahead(s.d);
    if(c.z-s.d<max(19,pace*1.6))s.target=c.free
   }
@@ -1073,7 +1078,7 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   set(q('.badge'),t('圈','LAP','ជុំ')+' '+s.lap+'/'+(s.laps||'∞'));set(q('.power b'),s.count===1?'◷':('P'+rank()+'/'+s.count));set(q('.clock'),stamp(s.time));set(q('.meter b'),Math.round(s.speed*3.6));
   set(q('.score small'),s.combo>1?'×'+s.combo:'PTS');set(q('.score span'),String(s.score).padStart(5,'0'));
   q('.progress i').style.transform='scaleX('+(finished?1:wrap(s.d)/loop)+')';
-  let msg=s.hit>0?t('碰撞  −60','Impact  −60','ប៉ះ  −60'):!run&&!ready&&s.mode!=='stop'?t('已暫停','Paused','ផ្អាក'):s.showLap>0?t('單圈 ','Lap ','ជុំ ')+stamp(s.split):s.flash>0?'+'+15*s.combo:'';
+  let msg=s.dirt&&dirtLift(s.d,s.speed)>.12?t('騰空','Airborne','លោត'):s.hit>0?t('碰撞  −60','Impact  −60','ប៉ះ  −60'):!run&&!ready&&s.mode!=='stop'?t('已暫停','Paused','ផ្អាក'):s.showLap>0?t('單圈 ','Lap ','ជុំ ')+stamp(s.split):s.flash>0?'+'+15*s.combo:'';
   label.hidden=!msg||finished;set(label,msg)
  }
  function frame(now){
@@ -1096,7 +1101,7 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   ui();resize()
  }
  on(document,'keydown',e=>{if(e.key==='Escape'&&body.hasAttribute('data-max')&& !e.composedPath().includes(body))expand()});
- op('fire').onclick=()=>action('fire');op('kick').onclick=()=>action('kick');
+ op('fire').onclick=()=>action('fire');op('kick').onclick=()=>action('kick');op('accelerate').onclick=()=>throttle(.20);op('brake').onclick=()=>throttle(-.20);
  op('go').onclick=toggle;op('reset').onclick=reset;op('close').onclick=close;op('full').onclick=expand;
  const laneButtons=Array.from(q('.assist section').children);
  const routes={
@@ -1115,6 +1120,7 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
  function guidance(){
   const cue=q('.cue');
   cue.hidden=!run;if(!run)return;
+  if(s.dirt){cue.hidden=true;set(q('.assist strong span'),t('越野競速・坡道跳躍','Motocross · ramps','ប្រណាំងម៉ូតូ'));set(q('.assist strong b'),Math.round(s.speed*3.6)+' km/h');laneButtons.forEach((b,i)=>{b.dataset.state='open';b.querySelector('path').setAttribute('d',routes.open);b.setAttribute('aria-pressed',String(s.target===i-1));set(b.querySelector('span'),t('通行','Open','បើក'))});return}
   let c=s.duels.find(v=>v.z>=s.d-1.7);
   if(!c)return;
   const ahead=max(0,Math.ceil(c.z-s.d)),range=ahead+' m';
@@ -1216,6 +1222,7 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   if(body.hidden||!body.contains(e.target)||e.target.closest('input,select'))return;
   if(e.key==='Escape'){if(body.hasAttribute('data-max'))expand();else pause();return}
   if(['f','F','k','K'].includes(e.key)){e.preventDefault();e.stopPropagation();if(!e.repeat)action(e.key.toLowerCase()==='f'?'fire':'kick');return}
+  if(s.dirt&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();e.stopPropagation();if(!e.repeat)throttle(e.key==='ArrowUp'?.20:-.20);return}
   if(!['ArrowLeft','ArrowRight',' '].includes(e.key))return;
   if(e.key===' '&&e.target.closest('button,a'))return;
   e.preventDefault();e.stopPropagation();if(e.repeat)return;
