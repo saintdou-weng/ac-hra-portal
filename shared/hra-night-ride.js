@@ -7,7 +7,7 @@ const add=(a,b,s=1)=>a.map((x,i)=>x+b[i]*s),mul=(a,f)=>a.map(v=>v*f),unit=a=>mul
 const lane=3.45,loop=864,eye=2.23,cam=5.56;
 const wrap=d=>((d%loop)+loop)%loop,relative=d=>wrap(d+loop/2)-loop/2;
 // Periodic motocross terrain and speed-dependent visual jump.
-function dirtHeight(d,x=0){const u=((d%36)+36)%36;const bump=(a,w,h)=>Math.abs(u-a)<w?h*(.5+.5*Math.cos(Math.PI*(u-a)/w)):0;return (bump(9,5,1.5)+bump(23,5.5,2.45)+bump(32,2.5,.48))*clamp((8-Math.abs(x))/2,0,1)}
+function dirtHeight(d,x=0){const u=((d%36)+36)%36;const bump=(a,w,h)=>Math.abs(u-a)<w?h*(.5+.5*Math.cos(Math.PI*(u-a)/w)):0;const edge=Math.sin(Math.PI*u/36)**2,rough=edge*(.055*Math.sin(x*2.8+u*.8)+.035*Math.cos(x*5.2-u*2.1));return (bump(9,5,1.5)+bump(23,5.5,2.45)+bump(32,2.5,.48)+rough)*clamp((8-Math.abs(x))/2,0,1)}
 function dirtLift(d,speed){const u=((d%36)+36)%36,v=(u-23)/5.5;return v>0&&v<1?Math.sin(Math.PI*v)*Math.min(3.2,Math.max(0,(speed||0)-3)*.18):0}
 function raceGrid(j){return {target:([-1,1,0])[(j-1)%3],d:-Math.floor((j+1)/3)*3.8-((j+1)%3===0?3.8:0)}}
 function dirtPace(pace,throttle){return pace*Math.max(.35,Math.min(1.75,throttle))}
@@ -175,9 +175,9 @@ function meshes(upload){
  }
  // Dirt arena: two adjacent 18m meshes match the continuous 36m terrain.
  for(let j=0;j<2;j++){
-  for(let z=0;z<18;z+=.5)for(let x=-12;x<12;x+=1){
+  for(let z=0;z<18;z+=.375)for(let x=-12;x<12;x+=.75){
    const v=(x,z)=>[x,dirtHeight(j*18+z,x)+.008,z];
-   quad(v(x,z),v(x+1,z),v(x+1,z+.5),v(x,z+.5),white,2.1);
+   quad(v(x,z),v(x+.75,z),v(x+.75,z+.375),v(x,z+.375),white,2.1);
   }
   for(let side of [-1,1]){
    for(let z=.5;z<18;z+=1.5)box(side*6.1,.17+dirtHeight(j*18+z,6.1),z,.42,.28,1.1,Math.floor(z/1.5)%2?0xf4f2df:0xe84e45);
@@ -494,6 +494,35 @@ function engine(canvas){
  varying vec3 c,tex,loc;
  float band(float v,float w){return 1.-smoothstep(w,w+.019+max(loc.z,0.)*.002,abs(v));}
  float noise(vec2 v){vec3 p=fract(vec3(v.xyx)*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z);}
+ float valueNoise(vec2 p){
+  vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+  return mix(mix(noise(i),noise(i+vec2(1.,0.)),f.x),mix(noise(i+vec2(0.,1.)),noise(i+vec2(1.,1.)),f.x),f.y);
+ }
+ vec3 soil(vec2 p,float daylight,float distanceToEye){
+  float broad=valueNoise(p*vec2(.47,.22));
+  float patches=valueNoise(p*vec2(2.1,1.25));
+  float clods=valueNoise(p*vec2(9.,6.));
+  float grit=noise(floor(p*vec2(74.,67.)));
+  float wobble=.12*sin(p.y*.47)+.07*sin(p.y*1.21)+.07*(patches-.5);
+  float track=p.x+wobble;
+  float groove=0.;
+  for(int i=-2;i<=2;i++){
+   float t=track-float(i)*2.28;
+   float a=(t-.32)*8.8,b=(t+.32)*8.8;
+   groove=max(groove,exp(-a*a));
+   groove=max(groove,exp(-b*b));
+  }
+  float prints=groove*(.45+.55*step(.48,fract(p.y*5.8+abs(fract(track*1.7)-.5)*.88)));
+  float pebbles=smoothstep(.82,.97,clods)*(.45+.55*grit);
+  float fine=1.-smoothstep(13.,65.,distanceToEye);
+  float ridge=(valueNoise(p*vec2(9.,6.)+vec2(.36,.48))-clods);
+  vec3 dry=mix(vec3(.32,.195,.105),vec3(.67,.49,.29),broad*.78+patches*.22);
+  vec3 col=dry*(.84+.22*patches+.16*clods+.16*ridge*fine-.29*groove-.10*prints);
+  col+=vec3(.115,.088,.053)*pebbles*fine+(grit-.5)*.12*fine;
+  col*=mix(.56,1.17,daylight);
+  return mix(col,vec3(.28,.265,.235),smoothstep(7.,9.8,abs(p.x)));
+ }
+
  void main(){
   float z=loc.z+road.x,x=loc.x,u=abs(x),dist=abs(loc.z),light=0.5+0.5*cos(z*.34906-2.44);
   vec3 fog=mix(vec3(.11,.148,.29),vec3(.701,.855,1.),day);
@@ -524,13 +553,12 @@ function engine(canvas){
    col*=1.-.83*exp(-dx*dx*1.9-loc.z*loc.z*.65);
    col+=vec3(.72,.026,.062)*exp(-abs(dx)*4.-abs(loc.z+1.37)*1.16)*(.4+grain)*(1.-day*.8);
    if(tex.z>2.05&&tex.z<2.15){
-    float rut=pow(.5+.5*cos(x*15.+sin(z*.16)*.6),12.);
-    float grit=noise(floor(vec2(x*45.,z*40.)));
-    col=vec3(.54,.34,.19)*(mix(.68,1.25,day)+grit*.34-rut*.30);
-    col+=vec3(.14,.085,.04)*noise(floor(vec2(x*3.,z*2.)));
-    if(u>7.)col=mix(col,vec3(.28,.29,.29),smoothstep(7.,9.,u));
-   }
-   if(tex.z>2.15&&tex.z<2.25)col=mix(col,vec3(.24,.43,.17)*(.75+.32*day+grain*.2),smoothstep(5.6,7.2,u));
+ col=soil(vec2(x,z),day,dist);
+ float slope=sin(mod(z,36.)*6.283185/36.);
+ col*=.94+.13*slope;
+ col*=1.-.46*exp(-dx*dx*2.-loc.z*loc.z*.75);
+ }
+ if(tex.z>2.15&&tex.z<2.25)col=mix(col,vec3(.24,.43,.17)*(.75+.32*day+grain*.2),smoothstep(5.6,7.2,u));
    }else if(tex.z>.5){
    col=c*(1.52-.56*day);
   }else{
@@ -618,7 +646,32 @@ function project(s,x,y,z){
  return [s.w*.5+(px*b-pz*a)*k,s.center-(depth*u+y*v)*k,k]
 }
 // Lightweight perspective view on devices with WebGL disabled.
-function fallback(g,s){
+// Bounded deterministic dust trails; no particle allocation outside dirt.
+ function drawDust(g,s){
+  if(s.axes[1]<.1)return;
+  for(const rider of [...s.rivals,s]){
+   if(rider.speed<2||district(s,rider.d)!=='dirt'||airtime(s,rider.d,rider.speed)>.35)continue;
+   const dz=relative(rider.d-s.d);
+   if(Math.abs(dz)>48)continue;
+   const strength=clamp(rider.speed/20,0,1);
+   for(let i=0;i<7;i++){
+    const u=((s.time*.75+i/7)%1),trail=.7+u*(1.8+strength*2.5);
+    const z=dz-trail;
+    if(district(s,s.d+z)!=='dirt')continue;
+    const x=rider.x+sin(i*7.83+Math.floor(s.time*.75+i/7)*3.12)*(.12+u*.48);
+    let [px,py,k]=project(s,x,.12+u*.36,z);
+    const radius=k*(.12+u*.48);
+    if(k<=0||radius<.6||radius>80||px<-radius||px>s.w+radius||py<-radius||py>s.h+radius)continue;
+    g.globalAlpha=(1-u)*strength*(s.day?.19:.10);
+    const grad=g.createRadialGradient(px,py,0,px,py,radius);
+    grad.addColorStop(0,'#c3a482');grad.addColorStop(.45,'#9a795c88');grad.addColorStop(1,'#98785600');
+    g.fillStyle=grad;g.fillRect(px-radius,py-radius,2*radius,2*radius);
+   }
+  }
+  g.globalAlpha=1;
+ }
+
+ function fallback(g,s){
  let {w,h,horizon,day}=s;
  function poly(c,...p){g.fillStyle=c;g.beginPath();for(let v of p)g.lineTo(...v);g.closePath();g.fill()}
  const pt=(x,y,d)=>project(s,x,y,d-s.d);
@@ -1068,6 +1121,7 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   if(!renderer||s.axes[1]>.36)flare(g,x,y,.57*k,'#ff0527',day?.46:.86);
   g.globalCompositeOperation='source-over';
   if(s.actionFlash>0){const start=project(s,s.x,1.18,0),end=s.actionTarget?project(s,s.actionTarget.x,1.35,s.actionTarget.z):project(s,s.x+(s.actionKind==='kick'?2.5:0),1.2,s.actionKind==='kick'?0:15);if(start[2]>0&&end[2]>0){g.save();g.globalAlpha=min(1,s.actionFlash*5);g.strokeStyle=s.actionKind==='fire'?'#ffdf8a':'#a1f5ff';g.lineWidth=5;g.beginPath();g.moveTo(start[0],start[1]);g.lineTo(end[0],end[1]);g.stroke();flare(g,end[0],end[1],14,g.strokeStyle,.9);g.restore()}}
+  drawDust(g,s);
   tracker();
   if(s.hit>0){g.strokeStyle='rgba(255,40,78,'+s.hit+')';g.lineWidth=14;g.strokeRect(0,0,w,h)}
   let i=pin<0?s.stage%modules.length:pin;
