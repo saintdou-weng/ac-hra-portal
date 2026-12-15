@@ -7,11 +7,16 @@ const add=(a,b,s=1)=>a.map((x,i)=>x+b[i]*s),mul=(a,f)=>a.map(v=>v*f),unit=a=>mul
 const lane=3.45,loop=864,eye=2.23,cam=5.56;
 const wrap=d=>((d%loop)+loop)%loop,relative=d=>wrap(d+loop/2)-loop/2;
 // Periodic motocross terrain and speed-dependent visual jump.
-function dirtHeight(d,x=0){const u=((d%36)+36)%36;const bump=(a,w,h)=>Math.abs(u-a)<w?h*(.5+.5*Math.cos(Math.PI*(u-a)/w)):0;return (bump(9,5,1.05)+bump(23,5.5,1.65)+bump(32,2.5,.34))*clamp((8-Math.abs(x))/2,0,1)}
-function dirtLift(d,speed){const u=((d%36)+36)%36,v=(u-23)/5.5;return v>0&&v<1?Math.sin(Math.PI*v)*Math.min(.82,Math.max(0,(speed||0)-4)*.055):0}
+function dirtHeight(d,x=0){const u=((d%36)+36)%36;const bump=(a,w,h)=>Math.abs(u-a)<w?h*(.5+.5*Math.cos(Math.PI*(u-a)/w)):0;return (bump(9,5,1.5)+bump(23,5.5,2.45)+bump(32,2.5,.48))*clamp((8-Math.abs(x))/2,0,1)}
+function dirtLift(d,speed){const u=((d%36)+36)%36,v=(u-23)/5.5;return v>0&&v<1?Math.sin(Math.PI*v)*Math.min(3.2,Math.max(0,(speed||0)-3)*.18):0}
 function raceGrid(j){return {target:([-1,1,0])[(j-1)%3],d:-Math.floor((j+1)/3)*3.8-((j+1)%3===0?3.8:0)}}
 function dirtPace(pace,throttle){return pace*Math.max(.35,Math.min(1.75,throttle))}
-const paints=[0xec1d38,0x03cce6,0xffad11],dots=['#ff5268','#39f0ff','#ffc444'];
+const districts=['city','dirt','country'];
+ function raceOrder(seed){let a=districts.slice(),r=seeded(seed);for(let i=2;i>0;i--){let j=Math.floor(r()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+ function district(s,d){return s.course==='mixed'?s.order[Math.floor(wrap(d)/288)]:s.course}
+ function terrain(s,d,x=0){return district(s,d)==='dirt'?dirtHeight(d,x):0}
+ function airtime(s,d,speed){return district(s,d)==='dirt'?dirtLift(d,speed):0}
+ const paints=[0xec1d38,0x03cce6,0xffad11],dots=['#ff5268','#39f0ff','#ffc444'];
 const stamp=t=>num(Math.floor(t/60))+':'+num(Math.floor(t%60))+'.'+num(Math.floor(t*100)%100);
 // Arc length table shared by road meshes, headlights, riders and the tracker.
 // Opposite tangents cancel, joining the finish to the start at the same heading.
@@ -32,10 +37,10 @@ function roadPos(s,x,z){
 }
 function camera(s){
  s.origin=at(s.d);
- let a=s.yaw,p=s.pitch,r=5.7-min(1.45,abs(sin(a))*1.45);
+ let a=s.yaw,p=s.pitch,r=(s.distance||8.4)-min(1.45,abs(sin(a))*1.45);
  s.axes=[sin(a),cos(a),sin(p),cos(p)];
  s.cam=[mix(s.camX,s.x,abs(sin(a/2)))-r*sin(a)*cos(p),.96+r*sin(p),-r*cos(a)*cos(p)];
- if(s.dirt)s.cam[1]+=dirtHeight(s.d,s.x)+dirtLift(s.d,s.speed)*.5;
+ s.cam[1]+=terrain(s,s.d,s.x)+airtime(s,s.d,s.speed)*.58;
  s.f=min(s.h*.948,s.w*.621)*s.zoom;
  s.center=s.h*.58;
  s.horizon=clamp(s.center-s.f*Math.tan(p),s.h*.01,s.h*.95)
@@ -109,7 +114,7 @@ function meshes(upload){
   }
  }
  function ground(x,z,w,l,c,m){quad([x-w/2,.008,z+l/2],[x+w/2,.008,z+l/2],[x+w/2,.008,z-l/2],[x-w/2,.008,z-l/2],c,m)}
- let r=seeded(22),street=[],stadium=[];
+ let r=seeded(22),street=[],stadium=[],country=[];
  const dark=0x182337,chrome=0xc8d8e7,black=0x10131b,red=0xee162b,white=0xfaffff,teal=0x58f9ff;
  // Each street block is a contiguous section of the same curving road.
  for(let j=0;j<12;j++){
@@ -172,7 +177,7 @@ function meshes(upload){
  for(let j=0;j<2;j++){
   for(let z=0;z<18;z+=.5)for(let x=-12;x<12;x+=1){
    const v=(x,z)=>[x,dirtHeight(j*18+z,x)+.008,z];
-   quad(v(x,z),v(x+1,z),v(x+1,z+.5),v(x,z+.5),white,2);
+   quad(v(x,z),v(x+1,z),v(x+1,z+.5),v(x,z+.5),white,2.1);
   }
   for(let side of [-1,1]){
    for(let z=.5;z<18;z+=1.5)box(side*6.1,.17+dirtHeight(j*18+z,6.1),z,.42,.28,1.1,Math.floor(z/1.5)%2?0xf4f2df:0xe84e45);
@@ -186,6 +191,20 @@ function meshes(upload){
    box(side*17.9,14.7,9,2.1,.42,.72,0xe4eef2,1);
   }
   stadium.push(finish())
+ }
+ // Rural road meshes, contiguous with other districts.
+ for(let j=0;j<6;j++){
+  ground(0,9,42,18,0x6c974e,2.2);
+  for(let side of [-1,1]){
+   for(let z=1;z<18;z+=4){
+    box(side*6.6,.36,z,.16,.72,.16,0xe5e5d2);box(side*6.6,.59,z,.18,.19,.18,0xca4a37);
+    const x=side*(10+r()*5);box(x,1.3,z,.24,2.6,.24,0x6d4d32);egg(x,3.1,z,1.4,1.75,1.4,0x407344,0,10);
+    box(side*18,.43,z,.12,.86,.12,0xa29267);
+   }
+   box(side*18,.68,9,.12,.12,18,0xa29267);
+   if((j+(side>0?1:0))%3===0){box(side*15,1.35,9,5,2.7,5,0xe0c7a0);box(side*15,2.88,9,5.65,.36,5.7,0x9d4934);box(side*15,3.2,9,3.2,.35,5.2,0xa65c3b);box(side*12.45,1.35,8,.12,1,1,0x5e8295)}
+  }
+  country.push(finish());
  }
  // Profiled motorcycle body and tyre sidewalls.
  const bikes=[],steel=0x475169,carbon=0x202438;
@@ -393,7 +412,7 @@ function meshes(upload){
  }
  box(0,5.95,0,12.1,.42,.57,dark);box(0,5.83,-.314,12.11,.121,.02,teal,1);
  for(let i=0;i<24;i++)box(i*.5-5.75,6.18,0,.48,.32,.6,i%2?white:black);
- return {street,stadium,bikes,mech,beast,arrows,warning,token,gate:finish()}
+ return {street,stadium,country,bikes,mech,beast,arrows,warning,token,gate:finish()}
 }
 // A rapid extension followed by a drawn-out recovery, with alternating hits.
 function battle(c,t){
@@ -504,14 +523,15 @@ function engine(canvas){
    float dx=x-road.z;
    col*=1.-.83*exp(-dx*dx*1.9-loc.z*loc.z*.65);
    col+=vec3(.72,.026,.062)*exp(-abs(dx)*4.-abs(loc.z+1.37)*1.16)*(.4+grain)*(1.-day*.8);
-   if(road.w>.5){
+   if(tex.z>2.05&&tex.z<2.15){
     float rut=pow(.5+.5*cos(x*15.+sin(z*.16)*.6),12.);
     float grit=noise(floor(vec2(x*45.,z*40.)));
     col=vec3(.54,.34,.19)*(mix(.68,1.25,day)+grit*.34-rut*.30);
     col+=vec3(.14,.085,.04)*noise(floor(vec2(x*3.,z*2.)));
     if(u>7.)col=mix(col,vec3(.28,.29,.29),smoothstep(7.,9.,u));
    }
-  }else if(tex.z>.5){
+   if(tex.z>2.15&&tex.z<2.25)col=mix(col,vec3(.24,.43,.17)*(.75+.32*day+grain*.2),smoothstep(5.6,7.2,u));
+   }else if(tex.z>.5){
    col=c*(1.52-.56*day);
   }else{
    col=c*mix(vec3(.53,.63,.84)+vec3(.18,.14,.125)*light,vec3(1.05,1.,.97),day);
@@ -536,7 +556,7 @@ function engine(canvas){
    let base=roadPos(state,0,z),a=heading(state.d+z)-heading(state.d),b=bend?heading(state.d+z+18)-heading(state.d):a;
    let end=bend?roadPos(state,0,z+18):[base[0]+18*sin(a),base[1]+18*cos(a)];
    gl.uniform4f(ends,...base,...end);gl.uniform4f(dirs,sin(a),cos(a),sin(b),cos(b));
-   gl.uniform4f(place,x,y+(state.dirt&&!bend?dirtHeight(state.d+z,x):0),z,tilt);gl.bindBuffer(gl.ARRAY_BUFFER,v);
+   gl.uniform4f(place,x,y+(!bend?terrain(state,state.d+z,x):0),z,tilt);gl.bindBuffer(gl.ARRAY_BUFFER,v);
    fields.forEach((f,i)=>{gl.enableVertexAttribArray(f);gl.vertexAttribPointer(f,3,gl.FLOAT,false,36,i*12)});
    gl.drawArrays(gl.TRIANGLES,0,n)
   }
@@ -549,19 +569,19 @@ function engine(canvas){
    }
    gl.viewport(0,0,canvas.width,canvas.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
    state=s;
-   gl.uniform4f(lens,2*s.f/s.w,2*s.f/s.h,1-2*s.center/s.h,0);gl.uniform4f(road,wrap(s.d),s.camX,s.x,s.dirt?1:0);gl.uniform1f(day,+s.day);
+   gl.uniform4f(lens,2*s.f/s.w,2*s.f/s.h,1-2*s.center/s.h,0);gl.uniform4f(road,wrap(s.d),s.camX,s.x,0);gl.uniform1f(day,+s.day);
    gl.uniform4f(axis,...s.axes);gl.uniform3f(camPos,...s.cam);
    let index=Math.floor(s.d/18),back=s.axes[1]<0;
-   for(let j=index-(back?8:3);j<=index+(back?3:8);j++)(s.dirt?mesh.stadium[(j%2+2)%2]:mesh.street[(j%12+12)%12])(0,0,j*18-s.d,0,true);
+   for(let j=index-(back?10:4);j<=index+(back?4:10);j++){const kind=district(s,j*18+.1),set=kind==='dirt'?mesh.stadium:kind==='country'?mesh.country:mesh.street;set[(j%set.length+set.length)%set.length](0,0,j*18-s.d,0,true)}
    for(let z=s.next-s.d;z<120;z+=s.span)mesh.gate(0,0,z);
    for(let z=s.next-s.d-s.span;z>-120;z-=s.span)mesh.gate(0,0,z);
    for(let c of s.duels)if(abs(c.z-s.d)<102&&(c.z>=s.d-6||s.axes[1]<.37)&&!(c.hit&&c.z<s.d+2.2))encounter(mesh,c,s);
    for(let o of s.orbs)if(abs(o.z-s.d)<95)mesh.token(o.x,.084*sin(o.z+s.time*3),o.z-s.d);
    for(let v of s.rivals){
     let z=relative(v.d-s.d);
-    if(abs(z)<108&&hypot(v.x-s.cam[0],z-s.cam[2])>1.18)mesh.bikes[v.paint](v.x,.014*sin(v.d*1.32)+abs(v.lean)*.035+(s.dirt?dirtLift(v.d,v.speed):0),z,v.lean)
+    if(abs(z)<108&&hypot(v.x-s.cam[0],z-s.cam[2])>1.18)mesh.bikes[v.paint](v.x,.014*sin(v.d*1.32)+abs(v.lean)*.035+airtime(s,v.d,v.speed),z,v.lean)
    }
-   mesh.bikes[s.paint](s.x,.014*sin(s.d*1.32)+abs(s.lean)*.035+(s.dirt?dirtLift(s.d,s.speed):0),0,s.lean)
+   mesh.bikes[s.paint](s.x,.014*sin(s.d*1.32)+abs(s.lean)*.035+airtime(s,s.d,s.speed),0,s.lean)
   },
   dispose(){buffers.forEach(b=>gl.deleteBuffer(b));gl.deleteTexture(texture);gl.getAttachedShaders(prog).forEach(p=>gl.deleteShader(p));gl.deleteProgram(prog);gl.getExtension('WEBGL_lose_context')?.loseContext()}
  }
@@ -586,10 +606,10 @@ function flare(g,x,y,r,c,a){
  let f=g.createRadialGradient(x,y,0,x,y,r);f.addColorStop(0,c);f.addColorStop(.32,c+'66');f.addColorStop(1,c+'00');g.globalAlpha=a;g.fillStyle=f;g.fillRect(x-r,y-r,2*r,2*r);g.globalAlpha=1
 }
 function project(s,x,y,z){
- if(s.dirt)y+=dirtHeight(s.d+z,x);
+ y+=terrain(s,s.d+z,x);
  if(!s.gl){
-  let f=s.f/max(.17,z+cam);
-  return [s.w*.5+(x+curve(wrap(s.d),z)-s.camX)*f,s.horizon+(eye-y)*f,f]
+  let f=s.f/max(.17,z+(s.distance||8.4));
+  return [s.w*.5+(x+curve(wrap(s.d),z)-s.camX)*f,s.horizon+(eye+terrain(s,s.d,s.x)+airtime(s,s.d,s.speed)*.58-y)*f,f]
  }
  let [px,pz]=roadPos(s,x,z),[a,b,u,v]=s.axes;
  px-=s.cam[0];pz-=s.cam[2];y-=s.cam[1];
@@ -604,10 +624,10 @@ function fallback(g,s){
  const pt=(x,y,d)=>project(s,x,y,d-s.d);
  for(let i=Math.floor(s.d/3)+29;i>=Math.floor(s.d/3)-1;i--){
   let d=i*3;
-  poly(s.dirt?(i%2?'#91623e':'#815435'):day?'#525e71':'#1a1b35',pt(-11,0,d),pt(11,0,d),pt(11,0,d+3.1),pt(-11,0,d+3.1));
+  const kind=district(s,d+.1);poly(kind==='dirt'?(i%2?'#91623e':'#815435'):day?'#525e71':'#1a1b35',pt(-11,0,d),pt(11,0,d),pt(11,0,d+3.1),pt(-11,0,d+3.1));
   for(let side of [-1,1]){
    let x=8*side,top=8+abs(Math.floor(i/4)%6)*2;
-   poly(s.dirt?'#64717a':day?'#516f8a':'#10122c',pt(x,0,d),pt(x,top,d),pt(x,top,d+3.1),pt(x,0,d+3.1));
+   if(kind==='country'){poly('#567d39',pt(side*6,0,d),pt(side*20,0,d),pt(side*20,0,d+3.1),pt(side*6,0,d+3.1));if(i%3===0){let [tx,ty,k]=pt(side*10,0,d);if(k>0){g.fillStyle='#795b3c';g.fillRect(tx-k*.12,ty-k*2.4,k*.24,k*2.4);g.fillStyle='#397245';g.beginPath();g.arc(tx,ty-k*2.8,k*1.15,0,T);g.fill()}}continue}poly(kind==='dirt'?'#64717a':day?'#516f8a':'#10122c',pt(x,0,d),pt(x,top,d),pt(x,top,d+3.1),pt(x,0,d+3.1));
    for(let a=1;a<top-1;a+=2)poly(day?'#a5cbe6':a===1&&i%3?'#e75898':i%3?'#407fa5':'#dcb277',pt(x,a,d+.3),pt(x,a+1,d+.3),pt(x,a+1,d+2.8),pt(x,a,d+2.8));
    for(let line of i%2?[5.65,1.725]:[5.65])poly('#a7c9dc',pt(side*line,0,d),pt(side*(line+.1),0,d),pt(side*(line+.1),0,d+3),pt(side*line,0,d+3))
   }
@@ -631,7 +651,7 @@ function fallback(g,s){
  for(let o of s.orbs){let [x,y,k]=pt(o.x,1.32,o.z);if(k>0){g.strokeStyle='#ffd135';g.lineWidth=max(1,.1*k);g.beginPath();g.arc(x,y,1.26*k,0,T);g.stroke()}}
  for(let rider of [...s.rivals,s].sort((a,b)=>b.d-a.d)){
  let z=relative(rider.d-s.d);if(z< -2)continue;
- let [x,y,k]=project(s,rider.x,s.dirt?dirtLift(rider.d,rider.speed):0,z);
+ let [x,y,k]=project(s,rider.x,airtime(s,rider.d,rider.speed),z);
  g.save();g.translate(x,y);g.scale(k,k);g.rotate(rider.lean);
  const oval=(x,y,w,h,c)=>{g.fillStyle=c;g.beginPath();g.ellipse(x,y,w,h,0,0,T);g.fill()};
  oval(0,-.33,.17,.38,'#0b0d17');oval(0,-.78,.38,.38,dots[rider.paint]);oval(0,-1.24,.365,.36,'#14182f');
@@ -771,19 +791,19 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
  const q=s=>body.querySelector(s),op=k=>q('[data-op='+k+']');
  const key='ac_hra_home_nightride_v1',read=()=>{try{return JSON.parse(localStorage.getItem(key))||{}}catch{return {}}};
  const pref=read(),records=pref.records&&typeof pref.records==='object'?pref.records:{};
- const s={dirt:pref.course!=='city',zoom:1,yaw:0,pitch:.224,paint:[0,1,2].includes(pref.paint)?pref.paint:0,count:pref.raceRevision===2&&Number.isInteger(pref.count)&&pref.count>=1&&pref.count<=10?pref.count:6,laps:[0,3,5,10].includes(pref.laps)?pref.laps:3,w:0,h:0,day:pref.day===true,mode:['play','tour','stop'].includes(pref.mode)?pref.mode:'play',difficulty:[-1,0,1,2].includes(pref.difficulty)?pref.difficulty:0};
+ const s={course:['mixed','city','dirt','country'].includes(pref.course)&&pref.routeRevision===3?pref.course:'mixed',order:raceOrder(Date.now()>>>0),distance:8.4,zoom:1,yaw:0,pitch:.224,paint:[0,1,2].includes(pref.paint)?pref.paint:0,count:pref.raceRevision===2&&Number.isInteger(pref.count)&&pref.count>=1&&pref.count<=10?pref.count:6,laps:[0,3,5,10].includes(pref.laps)?pref.laps:3,w:0,h:0,day:pref.day===true,mode:['play','tour','stop'].includes(pref.mode)?pref.mode:'play',difficulty:[-1,0,1,2].includes(pref.difficulty)?pref.difficulty:0};
  if(matchMedia('(prefers-reduced-motion: reduce)').matches&&!pref.mode)s.mode='stop';
  let run=false,dead=false,raf=0,last=null,visible=true,ready=true,finished=false,steerTime=0,scoreBest=Math.max(0,Number(pref.best)||0),modules=[],previous=-1;
- function save(){try{localStorage.setItem(key,JSON.stringify({raceRevision:2,course:s.dirt?'dirt':'city',day:s.day,mode:s.mode,difficulty:s.difficulty,best:scoreBest,records,paint:s.paint,count:s.count,laps:s.laps}))}catch{}}
+ function save(){try{localStorage.setItem(key,JSON.stringify({raceRevision:2,routeRevision:3,course:s.course,day:s.day,mode:s.mode,difficulty:s.difficulty,best:scoreBest,records,paint:s.paint,count:s.count,laps:s.laps}))}catch{}}
  body.innerHTML=`<style>${css}</style>
  <div class="tools"><select name="sky"></select><select name="mode"></select><select name="pace"></select><button data-op="reset">${icon('reset')}</button><button data-op="full">${icon('full')}</button><button data-op="close">${icon('close')}</button></div>
- <div class="tools race"><select name="course"></select><select name="paint"></select><select name="count"></select><select name="laps"></select><button data-op="orbit">360°</button><button data-op="minus">−</button><button data-op="home">100%</button><button data-op="plus">+</button></div>
+ <div class="tools race"><select name="course"></select><select name="paint"></select><select name="count"></select><select name="laps"></select><select name="distance"></select><button data-op="orbit">360°</button><button data-op="minus">−</button><button data-op="home">100%</button><button data-op="plus">+</button></div>
  <div class="scene" tabindex="0"><canvas class="sky"></canvas><canvas class="world"></canvas><canvas class="light"></canvas>
  <div class="hud"><div class="topline"><span class="badge"></span><a class="sign"><span></span><i></i><svg style='width:13px;height:13px;flex:none' viewBox='0 0 24 24' aria-hidden='true'><path d='M5 19L19 5M5 5h14v14'/></svg></a><span class="power"><b></b></span></div><span class="clock"></span>
  <span class="cue" hidden></span><span class="prompt" hidden></span><div class="meter"><b></b>km/h</div><div class="score"><small></small><span></span></div><div class="progress"><i></i></div></div>
  <div class="cover" hidden><b></b><span></span><div class="results"></div><button></button></div></div>
  <div class="ctrl"><button data-op="left">${icon('left')}<span></span></button><button data-op="go"></button><button data-op="right"><span></span>${icon('right')}</button></div>
- <div class="tools action-tools"><button data-op="fire"></button><button data-op="kick"></button><button data-op="accelerate"></button><button data-op="brake"></button></div><div class="guide"><span></span><b></b></div><div class="dock"><nav class="links"></nav><div class="assist"><strong><span></span><b></b></strong><section>${[0,1,2].map(i=>'<button type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span></span></button>').join('')}</section><em></em></div></div>`;
+ <div class="tools action-tools"><button data-op="accelerate"></button><button data-op="brake"></button></div><div class="guide"><span></span><b></b></div><div class="dock"><nav class="links"></nav><div class="assist"><strong><span></span><b></b></strong><section>${[0,1,2].map(i=>'<button type="button"><svg viewBox="0 0 24 24" aria-hidden="true"><path/></svg><span></span></button>').join('')}</section><em></em></div></div>`;
  const scene=q('.scene'),canvas=q('.world'),lights=q('.light'),g=lights.getContext('2d'),label=q('.prompt'),sign=q('.sign'),cover=q('.cover');
  const abort=new AbortController(),on=(el,ev,fn,opts={})=>el.addEventListener(ev,fn,{...opts,signal:abort.signal});
  let renderer=null;
@@ -803,11 +823,9 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   let action=run?'pause':'play',tour=s.mode==='tour',still=s.mode==='stop';
   op('go').innerHTML=icon(action)+(run?t('暫停','Pause','ផ្អាក'):finished?t('重玩','Replay','លេងម្តងទៀត'):still?t('開始玩','Play','លេង'):ready?(tour?t('試騎','Tour','ជិះកម្សាន្ត'):t('開始玩','Play','លេង')):t('繼續','Resume','បន្ត'));
   setView();
-  op('fire').textContent=t('射擊','Fire','បាញ់');op('kick').textContent=t('側踢','Side kick','ទាត់');
-  op('fire').hidden=op('kick').hidden=s.dirt;op('fire').style.display=op('kick').style.display=s.dirt?'none':'';op('fire').disabled=op('kick').disabled=s.dirt||s.mode==='stop'||finished;
-  op('accelerate').style.display=op('brake').style.display=s.dirt?'':'none';op('accelerate').textContent=t('加速 +','Throttle +','បង្កើនល្បឿន')+' '+Math.round((s.throttle||1)*100)+'%';op('brake').textContent=t('減速 −','Brake −','បន្ថយល្បឿន');
+  op('accelerate').textContent=t('加速 +','Throttle +','បង្កើនល្បឿន')+' '+Math.round((s.throttle||1)*100)+'%';op('brake').textContent=t('減速 −','Brake −','បន្ថយល្បឿន');
   lockMenu();
-  set(q('.guide span'),view&&renderer?t('拖曳旋轉，雙指縮放，點百分比回正','Drag to orbit · pinch to zoom · % resets','អូសបង្វិល · ពង្រីកដោយម្រាមពីរ'):run?t('騎乘中已鎖定分頁，按暫停開啟','Pause to unlock module links','ផ្អាកដើម្បីបើកម៉ឺនុយ'):still?t('靜態選單，點下方分頁','Static · tap any module','ជ្រើសម៉ឺនុយខាងក្រោម'):t('點畫面左、右側換道，跟著青色箭頭走','Tap left or right · follow the teal arrows','ចុចឆ្វេង ឬស្តាំ តាមព្រួញ'));
+  set(q('.guide span'),view&&renderer?t('拖曳旋轉，雙指縮放，點百分比回正','Drag to orbit · pinch to zoom · % resets','អូសបង្វិល · ពង្រីកដោយម្រាមពីរ'):run?t('騎乘中已鎖定分頁，按暫停開啟','Pause to unlock module links','ផ្អាកដើម្បីបើកម៉ឺនុយ'):still?t('靜態選單，點下方分頁','Static · tap any module','ជ្រើសម៉ឺនុយខាងក្រោម'):t('左右換道・加速減速・可拉遠視角','Steer · throttle · brake · camera distance','ប្តូរផ្លូវ និងល្បឿន'));
   set(q('.assist em'),tour?t('自動避讓中，可點車道接手','Autopilot · tap a lane to steer','បើកស្វ័យប្រវត្តិ'):t('點選車道移動，白框是目前方向','Tap a lane · white marks your choice','ចុចដើម្បីប្តូរផ្លូវ'));
   laneButtons.forEach((b,i)=>b.setAttribute('aria-label',[t('左車道','Left lane','ឆ្វេង'),t('中車道','Middle lane','កណ្តាល'),t('右車道','Right lane','ស្តាំ')][i]));
   set(q('.guide b'),s.laps&&records[recordKey()]?'★ '+stamp(records[recordKey()]):'★ '+scoreBest);
@@ -850,8 +868,9 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
    else{pin=-1;if(s.mode==='tour')play();else{ui();draw()}}
   };
   select('pace',t('速度','Pace','ល្បឿន'),[[-1,t('緩行','Crawl','យឺតណាស់')],[0,t('慢速','Slow','យឺត')],[1,t('標準','Normal','ធម្មតា')],[2,t('快速','Fast','លឿន')]],s.difficulty).onchange=e=>{s.difficulty=+e.target.value;if(!ready)s.aided=true;save();ui()};
-  select('course',t('賽道','Circuit','ទីលាន'),[['dirt',t('越野賽場','Motocross arena','ទីលានម៉ូតូ')],['city',t('城市賽道','City circuit','ផ្លូវទីក្រុង')]],s.dirt?'dirt':'city').onchange=e=>{s.dirt=e.target.value==='dirt';save();reset();resize()};
-  select('paint',t('車款','Bike','ម៉ូតូ'),[[0,t('赤焰','Blaze','ក្រហម')],[1,t('冰藍','Frost','ខៀវ')],[2,t('金翼','Gold','មាស')]],s.paint).onchange=e=>{
+  select('course',t('賽道','Circuit','ទីលាន'),[['mixed',t('隨機連續賽道','Mixed route','ផ្លូវចម្រុះ')],['city',t('城市大道','City','ទីក្រុង')],['dirt',t('越野賽場','Motocross','ទីលានម៉ូតូ')],['country',t('鄉村大道','Country road','ផ្លូវជនបទ')]],s.course).onchange=e=>{s.course=e.target.value;save();reset();resize()};
+ select('distance',t('鏡頭距離','Camera distance','ចម្ងាយកាមេរ៉ា'),[[5.7,t('近景','Near','ជិត')],[8.4,t('中景','Medium','មធ្យម')],[12,t('遠景','Far','ឆ្ងាយ')],[16,t('超遠景','Wide','ទូលាយ')]],s.distance).onchange=e=>{s.distance=+e.target.value;draw()};
+ select('paint',t('車款','Bike','ម៉ូតូ'),[[0,t('赤焰','Blaze','ក្រហម')],[1,t('冰藍','Frost','ខៀវ')],[2,t('金翼','Gold','មាស')]],s.paint).onchange=e=>{
    s.paint=+e.target.value;s.rivals.forEach(v=>v.paint=(s.paint+v.id)%3);save();ui();draw()
   };
   select('count',t('含自己，切換重新起跑','Racers including you · restarts','ចំនួនម៉ូតូ'),Array.from({length:10},(_,i)=>i+1).map(n=>[n,n+t(' 台',n===1?' bike':' bikes',' គ្រឿង')]),s.count).onchange=e=>{s.count=+e.target.value;save();reset()};
@@ -866,13 +885,13 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   previous=i;if(!run)sign.href=modules[i].href;set(q('.sign span'),modules[i].name);sign.title=modules[i].name;
   for(let [j,a] of Array.from(q('.links').children).entries())if(j===i)a.setAttribute('aria-current','step');else a.removeAttribute('aria-current')
  }
- const recordKey=()=>[s.dirt?'dirt':'clash',s.laps,s.count,s.difficulty].join('-');
+ const recordKey=()=>['route3',s.course,s.course==='mixed'?s.order.join('.'):'fixed',s.laps,s.count,s.difficulty].join('-');
  function rank(){return 1+s.rivals.filter(v=>v.finish&&v.finish<s.time||!v.finish&&v.d>s.d+.001).length}
  function reset(){
   run=false;ready=true;finished=false;last=null;steerTime=0;pin=-1;previous=-1;cancelAnimationFrame(raf);raf=0;
   Object.assign(s,{x:0,camX:0,target:0,d:0,time:0,speed:0,score:0,caught:0,combo:0,lean:0,blocked:0,hit:0,flash:0,boost:0,
    stage:0,duels:[],orbs:[],throttle:1,actionCd:0,actionFlash:0,actionKind:'',actionTarget:null,batch:0,span:loop/Math.max(1,modules.length),crossing:0,fastest:0,lap:1,showLap:0,aided:false,rivals:[],lastLane:0});
-  s.next=s.span;
+  s.order=raceOrder((Math.random()*4294967296)>>>0);s.next=s.span;
   for(let j=1;j<s.count;j++){
    let grid=raceGrid(j),side=grid.target;
    s.rivals.push({id:j,paint:(s.paint+j)%3,x:side*lane,target:side,d:grid.d,speed:0,lean:0,finish:0})
@@ -884,17 +903,10 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
  const route=[-1,0,1,1,0,-1,-1,0,1,1,0,-1];
  function layout(i){
   let id=(i%12+12)%12,free=route[id];
-  let lanes=s.dirt?[]:free===0?[id===4?1:-1]:free===-1?[0,1]:[-1,0];
+  let lanes=[];
   return {id,free,lanes,z:i*72+26,passed:false}
  }
- function populate(){
-  if(s.dirt)return;
-  while(s.batch*72<s.d+148){
-   let c=layout(s.batch++);
-   s.duels.push(c);
-   s.orbs.push({x:c.free*lane,z:c.z+1.5})
-  }
- }
+ function populate(){/* Pure racing: no enemies or collectibles. */}
  function ahead(distance){return layout(Math.floor((distance+41)/72))}
  function required(c,target){return c.lanes.includes(target)}
  function play(){
@@ -910,22 +922,7 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   if(!run)play();
   s.target=clamp(s.target+step,-1,1);steerTime=s.time+1.75;guidance()
  }
- /* Arcade-only actions. Assisted rounds do not overwrite normal race bests. */
- function action(kind){
-  if(s.dirt||s.mode==='stop'||finished||s.actionCd>0)return;
-  if(!run)play();
-  const opts=[];
-  for(const c of s.duels){const z=c.z-s.d;if(c.hit||z<-.8||z>(kind==='fire'?24:3.2))continue;
-   c.lanes.forEach(n=>{const x=n*lane-s.x;if(kind==='fire'?abs(x)<1.8:abs(x)>1.1&&abs(x)<4.5)opts.push({c,n,x:n*lane,z,d:Math.hypot(x,z)})});
-  }
-  if(kind==='kick')for(const v of s.rivals){const z=relative(v.d-s.d),x=v.x-s.x;if(!v.finish&&abs(z)<2.8&&abs(x)>1&&abs(x)<4.5)opts.push({v,x:v.x,z,d:Math.hypot(x,z)})}
-  opts.sort((a,b)=>a.d-b.d);const target=opts[0];
-  s.actionCd=kind==='fire'?.44:.64;s.actionFlash=.26;s.actionKind=kind;s.actionTarget=target?{x:target.x,z:target.z}:null;s.aided=true;
-  if(target?.c){target.c.lanes=target.c.lanes.filter(n=>n!==target.n);if(!target.c.lanes.length){target.c.hit=true;target.c.passed=true} s.score+=35;}
-  else if(target?.v){target.v.actionSlow=1.25;s.score+=25}
-  draw();
- }
- function throttle(step){if(!s.dirt||finished)return;if(!run)play();s.throttle=clamp(s.throttle+step,.35,1.75);s.aided=true;ui()}
+ function throttle(step){if(finished)return;if(!run)play();s.throttle=clamp(s.throttle+step,.35,1.75);s.aided=true;ui()}
  function steer(v,dt){
   let old=v.x;
   v.x=mix(v.x,v.target*lane,1-Math.exp(-(s.difficulty<=0?4.7:6.3)*dt));
@@ -976,9 +973,9 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   let tour=s.mode==='tour',pace=[3.5,6,12,20][s.difficulty+1],limit=s.laps?loop*s.laps:Infinity;
   if(tour)s.aided=true;
   for(let v of s.rivals)opponent(v,dt,pace,limit);
-  let corner=abs(heading(s.d+13)-heading(s.d)),goal=(s.dirt?dirtPace(pace,s.throttle):pace)*(1-.16*corner)*(s.blocked>0?.48:s.boost>0&&s.difficulty>0?1.055:1);
+  let corner=abs(heading(s.d+13)-heading(s.d)),goal=dirtPace(pace,s.throttle)*(1-.16*corner)*(s.blocked>0?.48:s.boost>0&&s.difficulty>0?1.055:1);
   s.speed=mix(s.speed,goal,1-Math.exp(-3.6*dt));let dist=s.speed*dt;s.d+=dist;
-  if(tour&&!s.dirt&&steerTime<s.time){
+  if(tour&&steerTime<s.time){
    let c=ahead(s.d);
    if(c.z-s.d<max(19,pace*1.6))s.target=c.free
   }
@@ -1062,7 +1059,7 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   for(let o of s.orbs)if(o.z-d>1&&o.z-d<62){
    let [x,y,k]=project(s,o.x,1.33+.084*sin(o.z+s.time*3),o.z-d);flare(g,x,y,k*1.37,'#ffd026',day?.12:.215)
   }
-  if(!day&&!s.dirt){
+  if(!day&&district(s,d)==='city'){
    for(let i=Math.ceil((d-7)/18);i*18+7-d<67;i++)for(let side of [-1,1]){
     let [x,y,k]=project(s,side*4.83,6.28,i*18+7-d);flare(g,x,y,1.74*k,'#a1e6ff',.63)
    }
@@ -1075,10 +1072,10 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   if(s.hit>0){g.strokeStyle='rgba(255,40,78,'+s.hit+')';g.lineWidth=14;g.strokeRect(0,0,w,h)}
   let i=pin<0?s.stage%modules.length:pin;
   guidance();updateSign(i);set(q('.sign i'),pin>=0?num(i+1):finished?'0m':Math.ceil(s.next-d)+'m');
-  set(q('.badge'),t('圈','LAP','ជុំ')+' '+s.lap+'/'+(s.laps||'∞'));set(q('.power b'),s.count===1?'◷':('P'+rank()+'/'+s.count));set(q('.clock'),stamp(s.time));set(q('.meter b'),Math.round(s.speed*3.6));
+  set(q('.badge'),({city:t('城市','City','ទីក្រុង'),dirt:t('越野','Dirt','ដី'),country:t('鄉村','Country','ជនបទ')})[district(s,s.d)]+' · '+t('圈','LAP','ជុំ')+' '+s.lap+'/'+(s.laps||'∞'));set(q('.power b'),s.count===1?'◷':('P'+rank()+'/'+s.count));set(q('.clock'),stamp(s.time));set(q('.meter b'),Math.round(s.speed*3.6));
   set(q('.score small'),s.combo>1?'×'+s.combo:'PTS');set(q('.score span'),String(s.score).padStart(5,'0'));
   q('.progress i').style.transform='scaleX('+(finished?1:wrap(s.d)/loop)+')';
-  let msg=s.dirt&&dirtLift(s.d,s.speed)>.12?t('騰空','Airborne','លោត'):s.hit>0?t('碰撞  −60','Impact  −60','ប៉ះ  −60'):!run&&!ready&&s.mode!=='stop'?t('已暫停','Paused','ផ្អាក'):s.showLap>0?t('單圈 ','Lap ','ជុំ ')+stamp(s.split):s.flash>0?'+'+15*s.combo:'';
+  let msg=airtime(s,s.d,s.speed)>.12?t('騰空','Airborne','លោត'):s.hit>0?t('碰撞  −60','Impact  −60','ប៉ះ  −60'):!run&&!ready&&s.mode!=='stop'?t('已暫停','Paused','ផ្អាក'):s.showLap>0?t('單圈 ','Lap ','ជុំ ')+stamp(s.split):s.flash>0?'+'+15*s.combo:'';
   label.hidden=!msg||finished;set(label,msg)
  }
  function frame(now){
@@ -1101,7 +1098,7 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   ui();resize()
  }
  on(document,'keydown',e=>{if(e.key==='Escape'&&body.hasAttribute('data-max')&& !e.composedPath().includes(body))expand()});
- op('fire').onclick=()=>action('fire');op('kick').onclick=()=>action('kick');op('accelerate').onclick=()=>throttle(.20);op('brake').onclick=()=>throttle(-.20);
+ op('accelerate').onclick=()=>throttle(.20);op('brake').onclick=()=>throttle(-.20);
  op('go').onclick=toggle;op('reset').onclick=reset;op('close').onclick=close;op('full').onclick=expand;
  const laneButtons=Array.from(q('.assist section').children);
  const routes={
@@ -1118,30 +1115,12 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   else{sign.removeAttribute('aria-disabled');if(modules[previous])sign.href=modules[previous].href}
  }
  function guidance(){
-  const cue=q('.cue');
-  cue.hidden=!run;if(!run)return;
-  if(s.dirt){cue.hidden=true;set(q('.assist strong span'),t('越野競速・坡道跳躍','Motocross · ramps','ប្រណាំងម៉ូតូ'));set(q('.assist strong b'),Math.round(s.speed*3.6)+' km/h');laneButtons.forEach((b,i)=>{b.dataset.state='open';b.querySelector('path').setAttribute('d',routes.open);b.setAttribute('aria-pressed',String(s.target===i-1));set(b.querySelector('span'),t('通行','Open','បើក'))});return}
-  let c=s.duels.find(v=>v.z>=s.d-1.7);
-  if(!c)return;
-  const ahead=max(0,Math.ceil(c.z-s.d)),range=ahead+' m';
-  let hazard=required(c,s.target),side=c.free-s.target;
-  let msg=side===0?t('直行','Ahead','ត្រង់'):side<0?t('靠左','Left','ឆ្វេង'):t('靠右','Right','ស្តាំ');
-  set(q('.assist strong span'),c.lanes.length>1?t('怪獸與機甲交戰','Mech vs beast','មនុស្សយន្ត និងបិសាច'):c.id%2?t('機甲擋路','Mech ahead','មនុស្សយន្ត'):t('怪獸擋路','Beast ahead','បិសាច'));
-  set(q('.assist strong b'),range);
-  cue.hidden=ahead>max(32,s.speed*2.4);
-  cue.toggleAttribute('data-warn',hazard);
-  set(cue,(side===0?'↑ ':side<0?'← ':'→ ')+msg+'  '+range);
-  laneButtons.forEach((b,i)=>{
-   let l=i-1,state=l===c.free?'clear':required(c,l)?'blocked':'open';
-   if(b.dataset.state!==state){
-    b.dataset.state=state;b.querySelector('path').setAttribute('d',routes[state])
-   }
-   let active=String(s.target===l);
-   if(b.getAttribute('aria-pressed')!==active)b.setAttribute('aria-pressed',active);
-   set(b.querySelector('span'),state==='blocked'?t('封鎖','Blocked','បិទ'):state==='clear'?t('金環','Gate','រង្វង់'):t('通行','Open','បើក'))
-  })
- }
- // Pointer-down steering reacts before the thumb comes off the display.
+   q('.cue').hidden=true;if(!run)return;
+   const names={city:t('城市大道','City road','ផ្លូវទីក្រុង'),dirt:t('越野坡道','Motocross ramps','ទីលានម៉ូតូ'),country:t('鄉村大道','Country road','ផ្លូវជនបទ')};
+   set(q('.assist strong span'),names[district(s,s.d)]);set(q('.assist strong b'),Math.round(s.speed*3.6)+' km/h');
+   laneButtons.forEach((b,i)=>{if(b.dataset.state!=='open'){b.dataset.state='open';b.querySelector('path').setAttribute('d',routes.open)}b.setAttribute('aria-pressed',String(s.target===i-1));set(b.querySelector('span'),t('通行','Open','បើក'))});
+  }
+  // Pointer-down steering reacts before the thumb comes off the display.
  function press(b,fn){
   on(b,'pointerdown',e=>{
    if(e.button!==0||!e.isPrimary)return;
@@ -1177,14 +1156,14 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
   op('orbit').setAttribute('aria-pressed',String(view));
   op('orbit').disabled=!renderer;
   op('home').textContent=Math.round(s.zoom*100)+'%';
-  op('minus').disabled=s.zoom<=.7;op('plus').disabled=s.zoom>=1.8;
+  op('minus').disabled=s.zoom<=.45;op('plus').disabled=s.zoom>=1.8;
  }
  function adjust(zoom=s.zoom,yaw=s.yaw,pitch=s.pitch){
-  s.zoom=clamp(zoom,.7,1.8);s.yaw=yaw%T;s.pitch=clamp(pitch,.045,1.3);
+  s.zoom=clamp(zoom,.45,1.8);s.yaw=yaw%T;s.pitch=clamp(pitch,.045,1.3);
   setView();draw()
  }
  op('orbit').onclick=()=>{view=!view;setView();ui()};
- op('home').onclick=()=>{view=false;adjust(1,0,.224);ui()};
+ op('home').onclick=()=>{view=false;s.distance=8.4;q('[name=distance]').value=8.4;adjust(1,0,.224);ui()};
  op('plus').onclick=()=>adjust(s.zoom+.15);
  op('minus').onclick=()=>adjust(s.zoom-.15);
  on(scene,'wheel',e=>{if(!view&&!body.hasAttribute('data-max'))return;e.preventDefault();adjust(s.zoom*Math.exp(-.001*e.deltaY))},{passive:false});
@@ -1221,8 +1200,8 @@ window.HRANightRide=function({host,body,root,t,cards,close}){
  on(root,'keydown',e=>{
   if(body.hidden||!body.contains(e.target)||e.target.closest('input,select'))return;
   if(e.key==='Escape'){if(body.hasAttribute('data-max'))expand();else pause();return}
-  if(['f','F','k','K'].includes(e.key)){e.preventDefault();e.stopPropagation();if(!e.repeat)action(e.key.toLowerCase()==='f'?'fire':'kick');return}
-  if(s.dirt&&['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();e.stopPropagation();if(!e.repeat)throttle(e.key==='ArrowUp'?.20:-.20);return}
+  
+  if(['ArrowUp','ArrowDown'].includes(e.key)){e.preventDefault();e.stopPropagation();if(!e.repeat)throttle(e.key==='ArrowUp'?.20:-.20);return}
   if(!['ArrowLeft','ArrowRight',' '].includes(e.key))return;
   if(e.key===' '&&e.target.closest('button,a'))return;
   e.preventDefault();e.stopPropagation();if(e.repeat)return;
