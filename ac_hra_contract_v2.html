@@ -501,7 +501,7 @@ main .module-actions .btn{flex:0 0 auto;white-space:nowrap}
         <option value="active"     data-i18n="statusActiveContract">生效中</option>
         <option value="expired"    data-i18n="statusExpired">已過期</option>
         <option value="renewed"    data-i18n="statusRenewed">已續約</option>
-        <option value="terminated" data-i18n="statusTerminated">終止</option><option value="renewapproved">續約已核可 / Renewal approved</option><option value="closedapproved">不續約已核可 / Non-renewal approved</option>
+        <option value="terminated" data-i18n="statusTerminated">終止</option><option value="renewapproved">續約已核可 / Renewal approved</option><option value="closedapproved">不續約已核可 / Non-renewal approved</option><option value="udcapproved">轉正式工已核可 / UDC conversion approved</option>
       </select>
       <select id="dashContType" multiple size="4" aria-label="合約類型多選 / Contract type" onchange="renderDashCont()">
         <option value="" data-i18n="optAllType">全部類型</option>
@@ -509,7 +509,7 @@ main .module-actions .btn{flex:0 0 auto;white-space:nowrap}
         <option value="FDC-1Y">FDC 1Y</option>
         <option value="FDC-2Y">FDC 2Y</option>
         <option value="UDC">UDC</option>
-      </select><label>續約決定 / Renewal decision<select id="dashRenewDecision" multiple size="4" onchange="renderDashCont()"><option value="renew6">續約6個月 / 6 months</option><option value="renew12">續約1年 / 1 year</option><option value="resigned">離職 / Resigned</option><option value="finish">不續約 / Finish</option><option value="pending">待決定 / Pending</option></select></label><button class="btn small" onclick="['dashContStatus','dashContType','dashRenewDecision'].forEach(id=>[...document.getElementById(id).options].forEach(o=>o.selected=false));renderDashCont()">清除篩選 / Clear</button>
+      </select><label><span id="dashRenewDecisionLabel">續約決定 / Renewal decision</span><select id="dashRenewDecision" multiple size="4" onchange="renderDashCont()"><option value="renew6">續約6個月 / 6 months</option><option value="renew12">續約1年 / 1 year</option><option value="udc">轉正式工 UDC / Convert to UDC</option><option value="resigned">離職 / Resigned</option><option value="finish">不續約 / Finish</option><option value="pending">待決定 / Pending</option></select></label><button class="btn small" onclick="['dashContStatus','dashContType','dashRenewDecision'].forEach(id=>[...document.getElementById(id).options].forEach(o=>o.selected=false));renderDashCont()">清除篩選 / Clear</button>
     </div>
     <div class="table-scroll">
       <table id="dashContTable">
@@ -1079,11 +1079,11 @@ function calcSeveranceAmount(empId){
 }
 
 /* ========== 異常偵測 ========== */
-function contractReviewDisplay(r){const q=(r._wf?.receipts||[]).filter(x=>x.mode==='approval').slice(-1)[0];return q?.state||r.renewalReviewStatus||'pending';}
+function contractReviewDisplay(r){if(r&&r.renewalDecision&&['approved','rejected'].includes(r.renewalReviewStatus))return r.renewalReviewStatus;const q=(r._wf?.receipts||[]).filter(x=>x.mode==='approval').slice(-1)[0];return q?.state||r.renewalReviewStatus||'pending';}
 function contractClosedProb(p){return /resign|terminat|left|離職|已退職/i.test([p.dept,p.status,p.result,p.remark].join(' '));}
-function contractDueHandled(c){return ['renewed','terminated'].includes(c.status)||(contractReviewDisplay(c)==='approved'&&['renew6','renew12','resigned','finish'].includes(c.renewalDecision));}
-function contractDisplayStatus(r,today){if(contractReviewDisplay(r)==='approved'){if(['resigned','finish'].includes(r.renewalDecision))return 'closedapproved';if(['renew6','renew12'].includes(r.renewalDecision))return r.status==='renewed'?'renewed':'renewapproved';}let st=r.status||'active';if(st==='active'&&r.endDate&&r.contractType!=='UDC'&&r.endDate<today)return 'expired';return st;}
-function contractStatusLabel(st){return ({renewapproved:ctL('續約已核可・待簽約確認','Renewal approved / signing unverified','បានអនុម័តបន្ត'),closedapproved:ctL('不續約已核可','Non-renewal approved','បានអនុម័តមិនបន្ត'),active:t('statusActiveContract'),expired:t('statusExpired'),renewed:t('statusRenewed'),terminated:t('statusTerminated')})[st]||st;}
+function contractDueHandled(c){return ['renewed','terminated'].includes(c.status)||(contractReviewDisplay(c)==='approved'&&['renew6','renew12','udc','resigned','finish'].includes(c.renewalDecision));}
+function contractDisplayStatus(r,today){if(contractReviewDisplay(r)==='approved'){if(['resigned','finish'].includes(r.renewalDecision))return 'closedapproved';if(['renew6','renew12'].includes(r.renewalDecision))return r.status==='renewed'?'renewed':'renewapproved';if(r.renewalDecision==='udc')return 'udcapproved';}let st=r.status||'active';if(st==='active'&&r.endDate&&r.contractType!=='UDC'&&r.endDate<today)return 'expired';return st;}
+function contractStatusLabel(st){return ({renewapproved:ctL('續約已核可・待簽約確認','Renewal approved / signing unverified','បានអនុម័តបន្ត'),closedapproved:ctL('不續約已核可','Non-renewal approved','បានអនុម័តមិនបន្ត'),udcapproved:ctL('轉正式工（UDC）已核可','UDC conversion approved','បានអនុម័តប្តូរទៅ UDC'),active:t('statusActiveContract'),expired:t('statusExpired'),renewed:t('statusRenewed'),terminated:t('statusTerminated')})[st]||st;}
 function contractFilterMatch(id,v){const e=document.getElementById(id);if(!e)return true;const a=[...e.selectedOptions].map(o=>o.value).filter(Boolean);return !a.length||a.includes(String(v||''));}
 
 function detectAnomalies(){
@@ -1364,7 +1364,7 @@ function hraPeriodVisual(type,list){
  const strip=document.getElementById(type==='prob'?'probKpiStrip':'contKpiStrip');if(!strip)return;
  let box=document.getElementById('hv-period-'+type);if(!box){box=document.createElement('div');box.id='hv-period-'+type;box.className='hv-period-graph';strip.after(box)}
  const prob=type==='prob',status=r=>prob?normalizeProbResult(r):r._computedStatus;
- const defs=prob?[['passed','通過','Passed','ជាប់','#059669'],['failed','未通過','Failed','មិនជាប់','#dc2626'],['pending','待評估','Pending','រង់ចាំ','#d97706'],['extended','延長','Extended','ពន្យារ','#7c3aed']]:[['active','生效中','Active','មានសុពលភាព','#059669'],['expired','已過期','Expired','ផុតកំណត់','#dc2626'],['renewed','已續約','Renewed','បន្ត','#3b82f6'],['terminated','終止','Terminated','បញ្ចប់','#d97706'],['renewapproved','續約已核可','Renewal approved','បានអនុម័តបន្ត','#2563eb'],['closedapproved','不續約已核可','Non-renewal approved','បានអនុម័តមិនបន្ត','#64748b']];
+ const defs=prob?[['passed','通過','Passed','ជាប់','#059669'],['failed','未通過','Failed','មិនជាប់','#dc2626'],['pending','待評估','Pending','រង់ចាំ','#d97706'],['extended','延長','Extended','ពន្យារ','#7c3aed']]:[['active','生效中','Active','មានសុពលភាព','#059669'],['expired','已過期','Expired','ផុតកំណត់','#dc2626'],['renewed','已續約','Renewed','បន្ត','#3b82f6'],['terminated','終止','Terminated','បញ្ចប់','#d97706'],['renewapproved','續約已核可','Renewal approved','បានអនុម័តបន្ត','#2563eb'],['closedapproved','不續約已核可','Non-renewal approved','បានអនុម័តមិនបន្ត','#64748b'],['udcapproved','轉正式工已核可','UDC conversion approved','បានអនុម័តប្តូរទៅ UDC','#0d9488']];
  const known=new Set(defs.map(x=>x[0])),rows=defs.map(([key,zh,en,km,c])=>({key,label:ctL(zh,en,km),c,n:list.filter(r=>status(r)===key).length})),other=list.filter(r=>!known.has(status(r))).length;if(other)rows.push({key:'',label:ctL('其他','Other','ផ្សេងៗ'),c:'#64748b',n:other});
  const esc=escapeHtml,total=list.length;box.innerHTML='<h3>'+ctL('本期狀態分布（與上方同期間）','Selected-period status (same as KPIs)','ស្ថានភាពរយៈពេលដែលបានជ្រើស')+' · '+total+'</h3><div class="hv-status-track">'+rows.filter(r=>r.n>0).map(r=>'<button type="button" class="hv-bar" data-vt="off" data-hv-status="'+esc(r.key)+'" title="'+esc(r.label+' '+r.n)+'" aria-label="'+esc(r.label+' '+r.n)+'" style="--hv-color:'+r.c+';width:'+(r.n/total*100)+'%"></button>').join('')+'</div><div class="hv-status-legend">'+rows.map(r=>'<button type="button" data-hv-status="'+esc(r.key)+'"><i style="--hv-color:'+r.c+'"></i>'+esc(r.label)+' '+r.n+'</button>').join('')+'</div><p>'+ctL('歷年／歷月表為歷史比較，並非本期合計。','Historical periods below are comparisons, not this period total.','តារាងខាងក្រោមគឺការប្រៀបធៀបប្រវត្តិ')+'</p>';
  box.onclick=e=>{const b=e.target.closest('[data-hv-status]');if(!b)return;const sel=document.getElementById(prob?'dashProbResult':'dashContStatus');if(sel&&[...sel.options].some(o=>o.value===b.dataset.hvStatus)){sel.value=sel.value===b.dataset.hvStatus?'':b.dataset.hvStatus;prob?renderDashProb():renderDashCont();document.getElementById(prob?'dashProbTable':'dashContTable')?.scrollIntoView({block:'start',behavior:'smooth'})}};
@@ -1476,7 +1476,7 @@ function renderDashCont(){
   periodList=periodList.map(r=>({...r,_computedStatus:contractDisplayStatus(r,today)}));
   // KPI cards now reflect the active period selection.
   const ctotal=periodList.length;
-  const crApproved=periodList.filter(r=>r._computedStatus==="renewapproved").length,cnApproved=periodList.filter(r=>r._computedStatus==="closedapproved").length;
+  const crApproved=periodList.filter(r=>r._computedStatus==="renewapproved").length,cnApproved=periodList.filter(r=>r._computedStatus==="closedapproved").length,cuApproved=periodList.filter(r=>r._computedStatus==="udcapproved").length;
   const cactive=periodList.filter(c=>c._computedStatus==="active").length;
   const cexpired=periodList.filter(c=>c._computedStatus==="expired").length;
   const csoon=periodList.filter(c=>{if(c.contractType==="UDC"||c._computedStatus!=="active")return false;const d=daysFromToday(c.endDate);return d!==null&&d>=0&&d<=remDays2;}).length;
@@ -1492,7 +1492,7 @@ function renderDashCont(){
   ctPeriodList('cont');
   const cstrip=document.getElementById("contKpiStrip");
   if(cstrip)cstrip.innerHTML=[
-    {l:t("contKpiTotal"),v:ctotal,c:"#1e3a8a"},{l:t("contKpiActive"),v:cactive,c:"#059669"},{l:t("contKpiExpired"),v:cexpired,c:"#dc2626"},{l:t("contKpiSoon"),v:csoon,c:"#d97706"},{l:contractStatusLabel("renewapproved"),v:crApproved,c:"#2563eb"},{l:contractStatusLabel("closedapproved"),v:cnApproved,c:"#64748b"},{l:t("contKpiFDC"),v:cfdc,c:"#b8860b"},{l:t("contKpiUDC"),v:cudc,c:"#0369a1"},
+    {l:t("contKpiTotal"),v:ctotal,c:"#1e3a8a"},{l:t("contKpiActive"),v:cactive,c:"#059669"},{l:t("contKpiExpired"),v:cexpired,c:"#dc2626"},{l:t("contKpiSoon"),v:csoon,c:"#d97706"},{l:contractStatusLabel("renewapproved"),v:crApproved,c:"#2563eb"},{l:contractStatusLabel("closedapproved"),v:cnApproved,c:"#64748b"},{l:contractStatusLabel("udcapproved"),v:cuApproved,c:"#0d9488"},{l:t("contKpiFDC"),v:cfdc,c:"#b8860b"},{l:t("contKpiUDC"),v:cudc,c:"#0369a1"},
     {l:settleCountLabel,v:settleRows.length,c:"#7c3aed"},{l:settleAmtLabel,v:'$'+settleAmt.toFixed(2),c:"#0f766e"},
     {l:ytdLabel,v:'$'+feeCum.y.amt.toFixed(2),c:"#9333ea"}
   ].map(k=>`<div class="kpi"><div class="kpi-n" style="color:${k.c}">${k.v}</div><div class="kpi-l">${k.l}</div></div>`).join("");
@@ -1517,7 +1517,7 @@ function renderDashCont(){
     const days=r.endDate&&r.contractType&&r.contractType!=="UDC"?Math.round((new Date(r.endDate)-new Date(today))/(864e5)):null;
     const rowCls=contractDueHandled(r)?"":days!==null&&days<0?"row-danger":days!==null&&days<=remDays?"row-warning":"";
     const daysCell=contractDueHandled(r)?ctL("已處理","Handled","បានដោះស្រាយ"):!r.contractType||r.contractType==="UDC"?"—":(days===null?"":days<0?`<span class="danger-text">${days}</span>`:days<=remDays?`<span class="warning-text">${days}</span>`:days);
-    const stBadge={active:"active",expired:"expired",renewed:"info",terminated:"muted"}[r._computedStatus]||"muted";
+    const stBadge={active:"active",expired:"expired",renewed:"info",terminated:"muted",udcapproved:"info",renewapproved:"info"}[r._computedStatus]||"muted";
     const stLabel=contractStatusLabel(r._computedStatus);
     return `<tr class="${rowCls}">
       <td class="cb-col"><input type="checkbox" class="cont-cb" data-id="${r.id}"></td>
@@ -1527,7 +1527,7 @@ function renderDashCont(){
       <td>${escapeHtml(r.dept||"")}</td>
       <td>${escapeHtml(r.position||"")}</td>
       <td>${fmtDate(getContEntryDate(r))}</td>
-      <td><span class="badge ${r.contractType==="UDC"?"info":r.contractType?"pending":"muted"}">${r.contractType||"—"}</span></td>
+      <td><span class="badge ${r.contractType==="UDC"?"info":r.contractType?"pending":"muted"}">${r.contractType||"—"}</span>${r.convertedToUDC&&r.contractType!=="UDC"?` <span class="badge info">→ UDC</span>`:""}</td>
       <td>${r.contractType==="UDC"?"—":fmtDate(r.endDate)}</td>
       <td>${daysCell}</td>
       <td><span class="badge ${stBadge}">${stLabel}</span>${r.renewalDecision?`<div style="margin-top:5px;font-size:12px">${escapeHtml(renewalLabel(r.renewalDecision))} · ${escapeHtml(contractReviewDisplay(r))}</div>`:""}</td>
@@ -2767,13 +2767,26 @@ async function contractImportMasterFromWorkbook(wb,fileName){
 /* Renewal decisions are separate from a signed contract and from 5% settlement. */
 function renewalDecision(v){
   const t=String(v||'').trim().toLowerCase();
-  if(/resigned/.test(t))return 'resigned';
-  if(/finish contract|no renew|not renew/.test(t))return 'finish';
-  if(/renew.*(?:1\s*year|12\s*month)/.test(t))return 'renew12';
-  if(/renew.*6\s*month/.test(t))return 'renew6';
+  if(!t)return 'pending';
+  if(/resign|離職|លាឈប់/.test(t))return 'resigned';
+  /* 2026-12-16 Paul：轉正式工（UDC）。比「不續約」先判斷，避免「no renew FDC, change to UDC」被當成不續約。 */
+  if(!/\b(?:no|not|don'?t|without)\s+(?:change\s+to\s+|convert(?:ed)?\s+to\s+|become\s+)?udc\b|不轉|不轉正/.test(t)&&/\budc\b|unlimited|undetermined|indefinite|permanent|regular (?:staff|worker|employee)|become regular|轉\s*正式|轉正|正式工|無固定期限|ពេញសិទ្ធិ|អនិយតកាល/.test(t))return 'udc';
+  if(/finish contract|no renew|not renew|non[- ]?renew|end contract|不續約|不续约|合約結束|មិនបន្ត/.test(t))return 'finish';
+  if(/renew.*(?:1\s*y|one\s*year|12\s*m)|續約?\s*(?:1|一)\s*年|續\s*12\s*個?月|បន្ត\s*(?:1|១)\s*ឆ្នាំ/.test(t))return 'renew12';
+  if(/renew.*(?:6\s*m|six\s*month)|續約?\s*(?:6|六)\s*個?月|បន្ត\s*(?:6|៦)\s*ខែ/.test(t))return 'renew6';
   return 'pending';
 }
-function renewalLabel(v){return ({renew6:'Renew 6 months',renew12:'Renew 1 year',resigned:'Resigned',finish:'Finish Contract',pending:'Pending decision'})[v]||'Pending decision';}
+const RENEWAL_DECISIONS=['renew6','renew12','udc','resigned','finish','pending'];
+const RENEWAL_TEXT={renew6:['續約6個月','Renew 6 months','បន្ត ៦ ខែ'],renew12:['續約1年','Renew 1 year','បន្ត ១ ឆ្នាំ'],udc:['轉正式工（UDC）','Convert to UDC','ប្តូរទៅ UDC'],resigned:['離職','Resigned','លាឈប់'],finish:['不續約','Finish contract','មិនបន្តកិច្ចសន្យា'],pending:['待決定','Pending decision','រង់ចាំការសម្រេច']};
+const RENEWAL_LIGHT={renew6:'🟢',renew12:'🟢',udc:'🔵',resigned:'⚪',finish:'⚪',pending:'🟡'};
+function renewalLabel(v){const x=RENEWAL_TEXT[v]||RENEWAL_TEXT.pending;return ctL(x[0],x[1],x[2]);}
+function renewalLabelBi(v){const x=RENEWAL_TEXT[v]||RENEWAL_TEXT.pending;return x[0]+' / '+x[1];}
+function renewalReviewLabel(st){const m={approved:['已核可','Approved','បានអនុម័ត'],rejected:['已退回','Rejected','បានបដិសេធ'],sent:['已送核可','Sent for review','បានផ្ញើពិនិត្យ'],pending:['未送核可','Not sent','មិនទាន់ផ្ញើ']}[st]||[st,st,st];return ctL(m[0],m[1],m[2]);}
+function localizeRenewalFilters(){
+  const sel=document.getElementById('dashRenewDecision');if(sel)[...sel.options].forEach(o=>{if(RENEWAL_TEXT[o.value])o.textContent=renewalLabel(o.value);});
+  const lb=document.getElementById('dashRenewDecisionLabel');if(lb)lb.textContent=ctL('續約決定','Renewal decision','ការសម្រេចបន្ត');
+  const st=document.getElementById('dashContStatus');if(st)[...st.options].forEach(o=>{if(['renewapproved','closedapproved','udcapproved'].includes(o.value))o.textContent=contractStatusLabel(o.value);});
+}
 function parseRenewalWorkbook(wb,fileName){
   const out=[];
   for(const nm of wb.SheetNames){
@@ -2796,6 +2809,7 @@ async function importRenewalRows(rows){
     const candidates=DASH_CONTS.filter(r=>String(r.factoryId||'')===row.factoryId&&r.endDate===row.endDate&&String(r.contractType||'').toUpperCase()!=='UDC');
     if(candidates.length>1){conflicts++;continue;}
     const existing=candidates[0],now=new Date().toISOString();
+    if(existing&&existing.renewalDecisionManual&&row.renewalDecision==='pending'&&existing.renewalDecision&&existing.renewalDecision!=='pending'){row.renewalDecision=existing.renewalDecision;row.renewalDecisionManual=true;}
     const same=existing&&existing.renewalDecision===row.renewalDecision&&existing.renewalRemark===row.renewalRemark&&existing.renewalFormFrom===row.renewalFormFrom&&existing.renewalFormTo===row.renewalFormTo;
     const record={...(existing||{}),...row,id:existing?.id||('renew_due_'+row.factoryId+'_'+row.endDate),entryDate:existing?.entryDate||row.joinDate,contractType:existing?.contractType||'',status:existing?.status||'active',renewalReviewStatus:same?(existing.renewalReviewStatus||'pending'):'pending',updatedAt:now,createdAt:existing?.createdAt||now};
     await dbPut('dashConts',record);
@@ -2814,27 +2828,70 @@ function renewalRowsForPeriod(){
 }
 function renderRenewalPanel(){
   const el=document.getElementById('renewalPanel');if(!el)return;
-  const rows=renewalRowsForPeriod(),count=k=>rows.filter(r=>(r.renewalDecision||'pending')===k).length;
-  el.innerHTML='<h3>Contract Renewal / 合約續約 · '+escapeHtml(currentDashKey('cont'))+'</h3>'+
-  '<div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0">'+
-  ['renew6','renew12','resigned','finish','pending'].map(k=>'<span class="badge info">'+renewalLabel(k)+' '+count(k)+'</span>').join('')+'</div>'+
-  '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" onclick="sendRenewal(false)">📱 Renewal Summary</button><button class="btn small gold" onclick="sendRenewal(true)">✅ Renewal Review / 核可</button></div>'+
-  '<details open><summary>Renewal list / 到期及續約名單 · '+rows.length+'</summary><div style="overflow:auto"><table><thead><tr><th>ID</th><th>Name</th><th>Dept / Section</th><th>Expire</th><th>Decision</th><th>Review</th></tr></thead><tbody>'+
-  rows.map(r=>'<tr><td>'+escapeHtml(r.factoryId)+'</td><td>'+escapeHtml(r.name||'')+'</td><td>'+escapeHtml((r.dept||'')+' / '+(r.section||''))+'</td><td>'+escapeHtml(r.endDate)+'</td><td>'+renewalLabel(r.renewalDecision)+'</td><td>'+escapeHtml(contractReviewDisplay(r))+'</td></tr>').join('')+'</tbody></table></div></details>';
+  try{localizeRenewalFilters();}catch(e){}
+  const rows=renewalRowsForPeriod(),count=k=>rows.filter(r=>(r.renewalDecision||'pending')===k).length,pend=count('pending');
+  el.innerHTML='<h3>'+escapeHtml(ctL('合約續約','Contract Renewal','បន្តកិច្ចសន្យា'))+' · '+escapeHtml(currentDashKey('cont'))+'</h3>'+
+  '<div style="display:flex;flex-wrap:wrap;gap:8px;margin:8px 0"><span class="badge info">'+escapeHtml(ctL('總數','Total','សរុប'))+' '+rows.length+'</span>'+
+  RENEWAL_DECISIONS.map(k=>'<span class="badge '+(k==='pending'&&count(k)?'pending':'info')+'">'+RENEWAL_LIGHT[k]+' '+escapeHtml(renewalLabel(k))+' '+count(k)+'</span>').join('')+'</div>'+
+  (pend?'<div class="alert warning" style="margin:6px 0">'+escapeHtml(ctL('還有 '+pend+' 人待決定，先在下面「決定」欄選好，才能送核可。','Choose a decision for the '+pend+' pending people below before sending for review.','សូមជ្រើសការសម្រេចសម្រាប់ '+pend+' នាក់ខាងក្រោម មុនផ្ញើពិនិត្យ។'))+'</div>':'')+
+  '<div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn small" onclick="sendRenewal(false)">📱 '+escapeHtml(ctL('續約摘要','Renewal Summary','សង្ខេបការបន្ត'))+'</button><button class="btn small gold" onclick="sendRenewal(true)">✅ '+escapeHtml(ctL('送續約核可','Renewal Review','ផ្ញើពិនិត្យការបន្ត'))+'</button></div>'+
+  '<details open><summary>'+escapeHtml(ctL('到期及續約名單','Renewal list','បញ្ជីផុតកំណត់និងការបន្ត'))+' · '+rows.length+'</summary><div style="overflow:auto"><table><thead><tr><th>ID</th><th>'+escapeHtml(ctL('姓名','Name','ឈ្មោះ'))+'</th><th>'+escapeHtml(ctL('部門／組別','Dept / Section','ផ្នែក / ក្រុម'))+'</th><th>'+escapeHtml(ctL('到期','Expire','ផុតកំណត់'))+'</th><th>'+escapeHtml(ctL('決定','Decision','ការសម្រេច'))+'</th><th>'+escapeHtml(ctL('核可','Review','ពិនិត្យ'))+'</th><th>'+escapeHtml(ctL('備註','Remark','កំណត់ចំណាំ'))+'</th></tr></thead><tbody>'+
+  rows.map(r=>{const d=r.renewalDecision||'pending',locked=contractReviewDisplay(r)==='approved';
+    const sel=locked?(RENEWAL_LIGHT[d]+' '+escapeHtml(renewalLabel(d))):'<select class="renew-decision" data-id="'+escapeHtml(r.id)+'" onchange="setRenewalDecision(this.dataset.id,this.value)">'+RENEWAL_DECISIONS.map(k=>'<option value="'+k+'"'+(k===d?' selected':'')+'>'+RENEWAL_LIGHT[k]+' '+escapeHtml(renewalLabel(k))+'</option>').join('')+'</select>';
+    return '<tr'+(d==='pending'?' class="row-warning"':'')+'><td>'+escapeHtml(r.factoryId)+'</td><td>'+escapeHtml(r.name||'')+'</td><td>'+escapeHtml((r.dept||'')+' / '+(r.section||''))+'</td><td>'+escapeHtml(r.endDate)+'</td><td>'+sel+'</td><td>'+escapeHtml(renewalReviewLabel(contractReviewDisplay(r)))+'</td><td>'+escapeHtml(r.renewalRemark||'')+'</td></tr>';}).join('')+'</tbody></table></div></details>';
+  if(rows.some(r=>r.renewalReviewStatus==='sent'))syncRenewalLedger(true);
+}
+/* 2026-12-16 Paul：名單上沒寫清楚的人，可在頁面直接選決定（含轉正式工 UDC）。只改這一筆。 */
+async function setRenewalDecision(id,v){
+  if(!RENEWAL_TEXT[v])return;
+  const r=DASH_CONTS.find(x=>String(x.id)===String(id));if(!r)return;
+  if(contractReviewDisplay(r)==='approved'){toast(ctL('已核可，不能再改','Already approved; cannot change','បានអនុម័តរួច មិនអាចកែ'),'warning');renderRenewalPanel();return;}
+  const rec={...r,renewalDecision:v,renewalDecisionManual:true,renewalReviewStatus:'pending',updatedAt:new Date().toISOString()};
+  await dbPut('dashConts',rec);
+  const ix=DASH_CONTS.findIndex(x=>x.id===r.id);if(ix>=0)DASH_CONTS[ix]={...DASH_CONTS[ix],...rec};
+  try{contractPublishMirrors();}catch(e){}
+  renderDashCont();renderRenewalPanel();
+  toast(ctL('已存：','Saved: ','បានរក្សាទុក៖ ')+(r.factoryId||'')+' · '+renewalLabel(v),'success');
+}
+/* Telegram 核可結果（RENEW|工號|到期日）回寫本頁：核可／退回；轉 UDC 核可後標記為 UDC，不改原 FDC 紀錄、不動其他人。 */
+let _renewLedgerAt=0,_renewLedgerJob=null;
+async function syncRenewalLedger(silent){
+  if(_renewLedgerJob)return _renewLedgerJob;if(Date.now()-_renewLedgerAt<60000)return;if(!contractGasUrl()||!navigator.onLine)return;
+  _renewLedgerAt=Date.now();
+  _renewLedgerJob=(async()=>{
+    try{
+      const d=await contractGasPost({action:'approvalLedger',module:'contract'}),led=(d&&d.decisions)||{};let changed=0;
+      for(const k of Object.keys(led)){
+        const m=String(k).match(/^RENEW\|([^|]+)\|(\d{4}-\d{2}-\d{2})(?:#R\d+)?$/);if(!m)continue;
+        const v=led[k]||{},st=String(v.s||'').toLowerCase();if(!['approved','rejected'].includes(st))continue;
+        const r=DASH_CONTS.find(x=>String(x.factoryId||'')===m[1]&&x.endDate===m[2]&&x.renewalDecision&&String(x.contractType||'').toUpperCase()!=='UDC');
+        if(!r||r.renewalReviewStatus===st)continue;
+        const rec={...r,renewalReviewStatus:st,renewalDecidedAt:v.at||'',renewalDecidedBy:v.by||'',updatedAt:new Date().toISOString()};
+        if(st==='approved'&&r.renewalDecision==='udc'){rec.convertedToUDC=true;rec.udcApprovedAt=v.at||rec.updatedAt;}
+        await dbPut('dashConts',rec);const ix=DASH_CONTS.findIndex(x=>x.id===r.id);if(ix>=0)DASH_CONTS[ix]={...DASH_CONTS[ix],...rec};changed++;
+      }
+      if(changed){try{contractPublishMirrors();}catch(e){}renderDashCont();renderRenewalPanel();if(!silent)toast(ctL('已更新續約核可結果 ','Renewal review results updated ','បានធ្វើបច្ចុប្បន្នភាពលទ្ធផល ')+changed,'success');}
+    }catch(e){if(!silent)toast(e.message,'danger');console.warn('[renewal ledger]',e);}
+    finally{_renewLedgerJob=null;}
+  })();return _renewLedgerJob;
 }
 async function sendRenewal(review){
   const rows=renewalRowsForPeriod(),period=currentDashKey('cont');
-  if(!rows.length){toast('No renewal records / 無續約資料','warning');return;}
-  if(review&&rows.some(r=>!r.renewalDecision||r.renewalDecision==='pending')){toast('Please complete renewal decisions before Review / 請先確認續約決定','warning');return;}
-  if(!confirm((review?'Send renewal review? / 送出續約核可？':'Send renewal summary? / 送出續約摘要？')+' '+period+' · '+rows.length))return;
+  if(!rows.length){toast(ctL('無續約資料','No renewal records','គ្មានទិន្នន័យបន្ត'),'warning');return;}
+  const pend=rows.filter(r=>!r.renewalDecision||r.renewalDecision==='pending');
+  if(review&&pend.length){toast(ctL('還有 '+pend.length+' 人待決定，請先在名單選好決定（含轉正式工 UDC）','Choose a decision for '+pend.length+' pending people first (UDC included)','សូមជ្រើសការសម្រេចសម្រាប់ '+pend.length+' នាក់ជាមុន'),'warning');return;}
+  if(!confirm((review?ctL('送出續約核可？','Send renewal review?','ផ្ញើពិនិត្យការបន្ត?'):ctL('送出續約摘要？','Send renewal summary?','ផ្ញើសង្ខេប?'))+' '+period+' · '+rows.length))return;
   try{
-    const items=rows.map(r=>({key:'RENEW|'+r.factoryId+'|'+r.endDate,itemId:'RENEW|'+r.factoryId+'|'+r.endDate,kind:'contract_renewal',empId:r.factoryId,name:r.name||'',dept:r.dept||'',group:r.section||'',position:r.position||'',period:r.endDate,amount:0,info:renewalLabel(r.renewalDecision)+' · Expire '+r.endDate,note:r.renewalRemark||''}));
-    const counts=['renew6','renew12','resigned','finish','pending'].map(k=>renewalLabel(k)+': '+rows.filter(r=>(r.renewalDecision||'pending')===k).length);
-    const payload=review?{action:'approvalRequest',type:'approvalRequest',module:'contract',scope:'renewal',title:'Contract Renewal Review',batch:'RENEW-'+period,period,route:'review',lang:LANG,count:items.length,items,idempotencyKey:'renewal|'+period+'|'+items.map(x=>x.itemId+':'+x.info).sort().join(','),requestedBy:'contract_web',requestedAt:new Date().toISOString(),summary:{records:items.length,totalAmount:0}}:{action:'telegram',type:'notify',tool:'contract',module:'contract',scope:'renewal',period,periodType:contMode,messageType:'summary',lang:LANG,text:hraSecTelegramFormat(['<b>Contract Renewal / 合約續約</b>',escapeHtml(period),'Total: '+rows.length,...counts,...rows.map(r=>escapeHtml(r.factoryId+' · '+(r.name||'')+' · '+r.endDate+' · '+renewalLabel(r.renewalDecision)))].join('\n'))};
+    const items=rows.map(r=>({key:'RENEW|'+r.factoryId+'|'+r.endDate,itemId:'RENEW|'+r.factoryId+'|'+r.endDate,kind:'contract_renewal',empId:r.factoryId,name:r.name||'',dept:r.dept||'',group:r.section||'',position:r.position||'',period:r.endDate,amount:0,decision:r.renewalDecision||'pending',info:RENEWAL_LIGHT[r.renewalDecision||'pending']+' '+renewalLabelBi(r.renewalDecision)+' · '+(r.contractType||'FDC')+' · Expire '+r.endDate,note:r.renewalRemark||''}));
+    const counts=RENEWAL_DECISIONS.map(k=>({k,n:rows.filter(r=>(r.renewalDecision||'pending')===k).length})).filter(x=>x.n);
+    const countLines=counts.map(x=>RENEWAL_LIGHT[x.k]+' '+renewalLabelBi(x.k)+'：'+x.n);
+    const payload=review?{action:'approvalRequest',type:'approvalRequest',module:'contract',scope:'renewal',title:'合約續約核可 / Contract Renewal Review',batch:'RENEW-'+period,period,route:'review',lang:LANG,count:items.length,items,idempotencyKey:'renewal|'+period+'|'+items.map(x=>x.itemId+':'+x.decision).sort().join(','),requestedBy:'contract_web',requestedAt:new Date().toISOString(),summary:{records:items.length,totalAmount:0,decisions:Object.fromEntries(counts.map(x=>[x.k,x.n]))}}:{action:'telegram',type:'notify',tool:'contract',module:'contract',scope:'renewal',period,periodType:contMode,messageType:'summary',lang:LANG,text:hraSecTelegramFormat(['<b>📋 合約續約 / Contract Renewal</b>',escapeHtml(period),'<b>總數 / Total：'+rows.length+'</b>',...countLines.map(escapeHtml),'━━━━━━━━━━',...rows.map(r=>escapeHtml(RENEWAL_LIGHT[r.renewalDecision||'pending']+' '+r.factoryId+' · '+(r.name||'')+' · '+r.endDate+' · '+renewalLabelBi(r.renewalDecision)))].join('\n'))};
     const x=await contractGasPost(payload);
-    if(!x.messageId&&!x.sentToGroup&&!x.sent&&!x.closed&&!x.alreadyPending)throw Error('Delivery not confirmed');
-    toast('Renewal '+(review?'review':'summary')+' delivered / 已送出','success');
-  }catch(e){toast('Renewal send failed: '+e.message,'danger');}
+    if(review&&x.closed){toast(ctL('本批已完成核可，不重複發送','Batch already closed','បានបិទរួច'),'warning');syncRenewalLedger(false);return;}
+    if(!x.messageId&&!x.sentToGroup&&!x.sent&&!x.closed&&!x.alreadyPending&&!x.reused)throw Error(ctL('Telegram 未確認送達','Delivery not confirmed','មិនទាន់បញ្ជាក់ការផ្ញើ'));
+    if(review){const now=new Date().toISOString();for(const r of rows){if(['approved','rejected'].includes(r.renewalReviewStatus))continue;const rec={...r,renewalReviewStatus:'sent',renewalSentAt:now,updatedAt:now};await dbPut('dashConts',rec);const ix=DASH_CONTS.findIndex(y=>y.id===r.id);if(ix>=0)DASH_CONTS[ix]={...DASH_CONTS[ix],...rec};}try{contractPublishMirrors();}catch(e){}renderDashCont();}
+    toast((review?ctL('續約核可已送出','Renewal review sent','បានផ្ញើពិនិត្យ'):ctL('續約摘要已送出','Renewal summary sent','បានផ្ញើសង្ខេប'))+(x.alreadyPending||x.reused?' · '+ctL('已刷新原待核訊息','existing pending message refreshed','បានធ្វើឱ្យស្រស់'):''),'success');
+  }catch(e){toast(ctL('續約送出失敗：','Renewal send failed: ','ការផ្ញើបរាជ័យ៖ ')+e.message,'danger');}
 }
 
 async function smartImportContractFiles(evt){
