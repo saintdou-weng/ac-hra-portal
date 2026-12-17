@@ -492,7 +492,7 @@ main .module-actions .btn{flex:0 0 auto;white-space:nowrap}
       <span class="period-empty" id="contPeriodEmpty" style="display:none"></span>
     </div>
     <!-- KPI card strip -->
-    <div id="contKpiStrip" class="kpi-strip" style="margin-bottom:12px"></div><div id="renewalPanel" class="panel" style="margin-bottom:12px"></div>
+    <div id="contKpiStrip" class="kpi-strip" style="margin-bottom:12px"></div><div id="renewalPanel" class="panel" style="margin-bottom:12px"></div><div id="finishPanel" class="panel" style="margin-bottom:12px"></div>
     <div id="contPeriodList" class="ct-plist"></div>
     <div class="filter-row">
       <input type="text" id="dashContSearch" placeholder="" data-i18n-ph="contSearchPh" oninput="renderDashCont()" style="flex:1;min-width:200px">
@@ -997,6 +997,7 @@ function dbGet(store,id){return new Promise((res,rej)=>{
 /* ========== 全域資料 ========== */
 let EMPLOYEES=[],PROBATIONS=[],CONTRACTS=[],SETTINGS={};
 let DASH_PROBS=[],DASH_CONTS=[];
+/* 2026-12-17 給 shared/contract-finish.js 讀頁面狀態（let 變數不在 window 上） */function cfinCtx(){return {conts:DASH_CONTS,mode:contMode,lang:LANG}}
 const DEFAULT_SETTINGS={
   id:"main",probationDurations:{worker:1,technical:2,management:3},
   reminderDays:15,severanceRate:5,severanceMinMonths:6,language:"zh",
@@ -1496,7 +1497,7 @@ function renderDashCont(){
     {l:settleCountLabel,v:settleRows.length,c:"#7c3aed"},{l:settleAmtLabel,v:'$'+settleAmt.toFixed(2),c:"#0f766e"},
     {l:ytdLabel,v:'$'+feeCum.y.amt.toFixed(2),c:"#9333ea"}
   ].map(k=>`<div class="kpi"><div class="kpi-n" style="color:${k.c}">${k.v}</div><div class="kpi-l">${k.l}</div></div>`).join("");
-  hraPeriodVisual("cont",periodList);renderRenewalPanel();
+  hraPeriodVisual("cont",periodList);renderRenewalPanel();try{window.CFIN&&CFIN.render();window.CFIN&&CFIN.syncLedger(true)}catch(e){}
   const search=(document.getElementById("dashContSearch")?.value||"").toLowerCase();
   const statusF=(document.getElementById("dashContStatus")?.value||"");
   const typeF=(document.getElementById("dashContType")?.value||"");
@@ -1941,6 +1942,7 @@ async function importContDash(evt){
       await dbPut('dashConts',rec);if(existing){const i=DASH_CONTS.findIndex(r=>r.id===existing.id);if(i>=0)DASH_CONTS[i]=rec;updated++;}else{DASH_CONTS.push(rec);added++;}
     }
   }
+  if(window.CFIN&&CFIN.isFinishWb(wb)){const fr=await CFIN.importWb(wb,f.name);if(fr&&fr.n){toast('💵 合約到期結算 / Contract-end settlement：'+fr.n+(fr.bad?' · ⚠ '+fr.bad:''),'success');}}
   const settlementRows=contractSettlementRowsFromWorkbook(wb,f.name);
   let settlementCount=0;
   if(settlementRows.length){await contractApplySettlementRows(settlementRows);settlementCount=settlementRows.length;}
@@ -2906,10 +2908,11 @@ async function smartImportContractFiles(evt){
       totals.masterAdded+=mr.added;totals.masterUpdated+=mr.updated;totals.skipped+=mr.skipped;totals.conflicts+=mr.conflicts;
       const sr=contractSettlementRowsFromWorkbook(wb,f.name);
       if(sr.length){const ar=await contractApplySettlementRows(sr);totals.settlement+=sr.length;totals.settleAdded+=ar.added;totals.settleUpdated+=ar.updated;}
+      if(window.CFIN&&CFIN.isFinishWb(wb)){const fr=await CFIN.importWb(wb,f.name);if(fr)totals.finish=(totals.finish||0)+fr.n;}
     }
     const deduped=await contractMergeExactImportDuplicates();
     rebuildDashPeriods('cont');rebuildOverviewPeriods();renderDashCont();renderDashboard();scheduleContractSync('import');
-    const msg=`✅ Master 新增 ${totals.masterAdded} / 更新 ${totals.masterUpdated} · Renew ${totals.renewal} · 5% 明細 ${totals.settlement} · 去重 ${deduped} · 衝突 ${totals.conflicts}`;
+    const msg=`✅ Master 新增 ${totals.masterAdded} / 更新 ${totals.masterUpdated} · Renew ${totals.renewal} · 5% 明細 ${totals.settlement}${totals.finish?` · 合約到期結算 ${totals.finish}`:''} · 去重 ${deduped} · 衝突 ${totals.conflicts}`;
     if(box)box.textContent=msg;toast(msg,'success');
   }catch(e){console.error(e);if(box)box.textContent='❌ '+e.message;toast('智慧匯入失敗：'+e.message,'danger')}
   evt.target.value='';
@@ -2932,6 +2935,7 @@ function contractSettlementForPeriod(r,period){
     if(!rec)return;
     const ss=Array.isArray(rec.settlements)?rec.settlements:[];
     ss.forEach(function(x){
+      if(x&&x.kind==='finish')return;   /* 2026-12-17 合約到期結算另外列、另外核可（contract-finish.js） */
       const pm=String(x&&x.payoutMonth||'').slice(0,7);
       if(p==='ALL'||pm===p)candidates.push(x);
     });
@@ -3710,6 +3714,7 @@ function printContractApplications(){if(!window.HRAHRGovernance)return window.pr
 <script src="https://saintdou-weng.github.io/ac-admin/shared/swipe-tabs.js?v=20261207.0432" defer></script>
 <script src="shared/ui-fx.js?v=20261207.0432" defer></script>
 <script src="shared/cont-kn.js?v=6" defer></script>
+<script src="shared/contract-finish.js?v=1.0" defer></script>
 <script src="shared/row-keynote.js?v=20261210.1" defer></script>
 </body>
 </html>
