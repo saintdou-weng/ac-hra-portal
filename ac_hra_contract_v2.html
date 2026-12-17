@@ -3274,6 +3274,8 @@ function contractFlat(){
   CONTRACTS.forEach(r=>out.push(contractCloudRow(r,'legacy_contract','LC')));
   DASH_PROBS.forEach(r=>out.push(contractCloudRow(r,'dash_probation','DP')));
   DASH_CONTS.forEach(r=>out.push(contractCloudRow(r,'dash_contract','DC')));
+  /* 2026-12-17 合約到期結算（contract-finish.js）自己一份，跟合約雲端一起同步 */
+  try{if(window.CFIN&&CFIN.cloudRows)CFIN.cloudRows().forEach(r=>out.push(contractCloudRow(r,'contract_end','CE')));}catch(e){console.warn('[contract-end flat]',e)}
   return out;
 }
 function contractRowNewer(a,b){
@@ -3316,7 +3318,9 @@ function contractApply(records){
     /* Backward compatibility with v43-v49 cloud records. */
     else if(k==='probation'||k==='dash_probation'||k==='prob')groups.dash_probation.push(r);
     else if(k==='contract'||k==='dash_contract'||k==='cont')groups.dash_contract.push(r);
+    else if(k==='contract_end')(groups.contract_end||(groups.contract_end=[])).push(r);
   });
+  if(groups.contract_end){if(window.CFIN&&CFIN.cloudApply)CFIN.cloudApply(groups.contract_end);else window._cfinPending=(window._cfinPending||[]).concat(groups.contract_end);}
   EMPLOYEES=contractMergeRows(EMPLOYEES,groups.employee,'employee');
   PROBATIONS=contractMergeRows(PROBATIONS,groups.legacy_probation,'legacy_probation');
   CONTRACTS=contractMergeRows(CONTRACTS,groups.legacy_contract,'legacy_contract');
@@ -3714,7 +3718,7 @@ function printContractApplications(){if(!window.HRAHRGovernance)return window.pr
 <script src="https://saintdou-weng.github.io/ac-admin/shared/swipe-tabs.js?v=20261207.0432" defer></script>
 <script src="shared/ui-fx.js?v=20261207.0432" defer></script>
 <script src="shared/cont-kn.js?v=6" defer></script>
-<script src="shared/contract-finish.js?v=1.1" defer></script>
+<script src="shared/contract-finish.js?v=1.2" defer></script>
 <script src="shared/row-keynote.js?v=20261210.1" defer></script>
 </body>
 </html>

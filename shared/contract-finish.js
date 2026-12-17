@@ -3,7 +3,7 @@
    · 讀 HR 的「Finish_Contract_DD_Mon-YYYY.xlsx」：Summary 分頁（工號、組別、備註）＋「Finish Contract pay add 5%」分頁（每人一塊）。
    · 每人照 Excel 的公式重算：最後薪資＋預告金＋年假金額（最近幾個月平均薪資÷26×年假天數）＋5% 遣散金（最近幾個月薪資合計×5%），
      跟 Excel 算出來的值比對，差超過 $0.01 就標 ⚠。
-   · 存在合約資料（DASH_CONTS）那個人的 settlements 裡（kind:'finish'），跟著合約雲端同步；不動合約狀態、不動半年 5% 結算。
+   · 12/17 起存自己的清單（localStorage＋合約雲端 _kind contract_end），不動合約紀錄、不動半年 5% 結算。
    · 核可走既有的 Telegram 核可流程（approvalRequest，項目鍵 CONTEND|工號|結算日），結果從 approvalLedger 回寫。 */
 (function (g) {
   'use strict';
@@ -89,29 +89,34 @@
   }
 
   /* ── 存到合約資料 ── */
+  /* ── 儲存：自己一份清單（12/17：不再塞進合約紀錄，避免合約的版本／核可流程把它蓋掉）。
+     本機 localStorage ＋ 跟合約雲端一起同步（_kind:'contract_end'，CE|工號|結算日），刪除留墓碑 _deleted。 */
+  const LK = 'ac_hra_cfin_rows_v1'; let ROWS = null;
+  function rowsAll() { if (ROWS) return ROWS; try { ROWS = JSON.parse(localStorage.getItem(LK) || '[]'); } catch (e) { ROWS = []; } migrate(); return ROWS; }
+  function keep() { try { localStorage.setItem(LK, JSON.stringify(ROWS || [])); } catch (e) {} }
+  function rid(s) { return 'CE|' + s.factoryId + '|' + s.settleDate; }
+  function migrate() { let n = 0; C().conts.forEach(r => (r.settlements || []).forEach(s => { if (s && s.kind === 'finish' && s.factoryId && s.settleDate) { const id = rid(s), o = ROWS.find(x => x.id === id); if (!o || String(o.updatedAt || '') < String(s.updatedAt || '')) { const t = { ...s, id, _cloudKey: id, endDate: s.settleDate, recId: r.id }; if (o) Object.assign(o, t); else ROWS.push(t); n++; } } })); if (n) keep(); }
+  function putRow(t) { rowsAll(); const now = new Date().toISOString(); t = { ...t, kind: 'finish', id: rid(t), _cloudKey: rid(t), endDate: t.settleDate, _k: 'FIN|' + t.settleDate, updatedAt: now }; const i = ROWS.findIndex(x => x.id === t.id); if (i >= 0) ROWS[i] = t; else ROWS.push(t); return t; }
+  function flush(why) { keep(); try { g.scheduleContractSync && g.scheduleContractSync(why || 'contract-end'); } catch (e) {} }
+  function cloudRows() { return rowsAll().map(x => ({ ...x })); }
+  function cloudApply(list) { rowsAll(); let ch = 0; (list || []).forEach(r => { if (!r || !r.factoryId || !r.settleDate) return; const id = rid(r), i = ROWS.findIndex(x => x.id === id), t = { ...r, id, _cloudKey: id }; delete t._kind; delete t._k; t._k = 'FIN|' + r.settleDate; if (i < 0) { ROWS.push(t); ch++; } else if (String(ROWS[i].updatedAt || '') < String(r.updatedAt || '')) { ROWS[i] = t; ch++; } }); if (ch) { keep(); try { render(); } catch (e) {} } return ch; }
+  function recOf(s) { const cs = C().conts.filter(c => String(c.factoryId || '') === String(s.factoryId)); return cs.find(c => c.id === s.recId) || cs.find(c => c.endDate && s.settleDate && Math.abs(new Date(c.endDate) - new Date(s.settleDate)) < 40 * 864e5) || cs[0] || {}; }
   async function apply(rows) {
-    let added = 0, updated = 0; const now = new Date().toISOString();
+    let added = 0, updated = 0; rowsAll();
     for (const st of rows) {
-      const cands = C().conts.filter(c => String(c.factoryId || '') === st.factoryId);
-      let rec = cands.find(c => (c.settlements || []).some(x => x.kind === 'finish' && x.settleDate === st.settleDate)) || cands.find(c => c.endDate && st.settleDate && Math.abs(new Date(c.endDate) - new Date(st.settleDate)) < 40 * 864e5) || cands.find(c => String(c.joinDate || c.entryDate || '') === st.joinDate) || cands[0];
-      if (!rec) { rec = { id: g.uid('dc'), factoryId: st.factoryId, name: st.name, dept: '', section: st.section, position: '', entryDate: st.joinDate, joinDate: st.joinDate, contractType: 'FDC-6M', endDate: st.settleDate, status: 'active', needsPeriodReview: true, notes: 'Created from Finish Contract settlement', source: 'excel', sourceFile: st.sourceFile, createdAt: now, updatedAt: now }; C().conts.push(rec); added++; }
-      const ss = Array.isArray(rec.settlements) ? rec.settlements.slice() : [];
-      const k = 'FIN|' + st.settleDate, ix = ss.findIndex(x => x._k === k), old = ix >= 0 ? ss[ix] : null;
-      const obj = { ...st, _k: k, review: old && old.review || null, updatedAt: now };
+      const old = ROWS.find(x => x.id === rid(st)), rec = recOf(st);
+      const obj = { ...st, recId: rec.id || '', section: st.section || rec.section || '', review: old && !old._deleted && old.review || null, _deleted: false };
       if (old && old.review && old.review.s === 'approved' && r2(old.netPay) !== r2(st.netPay)) obj.review = { s: 'changed', was: old.review, wasNet: old.netPay };
-      if (ix >= 0) { ss[ix] = obj; if (!old || r2(old.netPay) !== r2(st.netPay)) updated++; } else { ss.push(obj); if (cands.length) updated++; }
-      const nrec = { ...rec, settlements: ss, section: rec.section || st.section, joinDate: rec.joinDate || st.joinDate, entryDate: rec.entryDate || st.joinDate, finishSettleDate: st.settleDate, updatedAt: now };
-      await g.dbPut('dashConts', nrec); const A0 = C().conts, j = A0.findIndex(x => x.id === rec.id); if (j >= 0) A0[j] = nrec;
+      if (old && !old._deleted) { if (r2(old.netPay) !== r2(st.netPay)) updated++; } else added++;
+      putRow(obj);
     }
-    try { g.contractPublishMirrors && g.contractPublishMirrors(); } catch (e) {}
-    try { g.scheduleContractSync && g.scheduleContractSync('finish'); } catch (e) {}
-    return { added, updated };
+    flush('contract-end-import'); return { added, updated };
   }
   async function importWb(wb, fileName) { if (!isFinishWb(wb)) return null; const p = parse(wb, fileName); if (p.rows.length) { const a = await apply(p.rows); render(); return Object.assign({ n: p.rows.length, bad: p.rows.filter(x => !x.check.ok).length }, a, { warn: p.warn }); } return { n: 0, warn: p.warn }; }
 
   /* ── 列表 ── */
   const ST = { route: (function () { try { return localStorage.getItem('ac_hra_cfin_route') || 'review'; } catch (e) { return 'review'; } })(), lang: (function () { try { return localStorage.getItem('ac_hra_cfin_lang') || 'zhen'; } catch (e) { return 'zhen'; } })(), open: {} };
-  function all() { const out = []; C().conts.forEach(r => (r.settlements || []).forEach(s => { if (s && s.kind === 'finish') out.push({ r, s }); })); return out.sort((a, b) => String(b.s.settleDate).localeCompare(String(a.s.settleDate)) || String(a.s.factoryId).localeCompare(String(b.s.factoryId), undefined, { numeric: true })); }
+  function all() { return rowsAll().filter(s => !s._deleted).map(s => ({ r: recOf(s), s })).sort((a, b) => String(b.s.settleDate).localeCompare(String(a.s.settleDate)) || String(a.s.factoryId).localeCompare(String(b.s.factoryId), undefined, { numeric: true })); }
   function inPeriod() { let mode = 'month', key = ''; try { mode = C().mode; key = g.currentDashKey('cont'); } catch (e) {} return all().filter(x => mode === 'all' || key === 'ALL' || (x.s.settleDate && g.periodKey(x.s.settleDate, mode) === key)); }
   const RV = { approved: ['✅', '已核可', 'Approved', 'បានអនុម័ត'], rejected: ['❌', '已退回', 'Rejected', 'បានបដិសេធ'], sent: ['🟡', '待核可', 'Pending', 'រង់ចាំ'], changed: ['⚠', '核可後金額有改', 'Changed after approval', 'បានផ្លាស់ប្តូរ'] };
   function rvTxt(s, lg) { const x = RV[(s.review && s.review.s) || ''] || ['⚪', '未送核', 'Not sent', 'មិនទាន់ផ្ញើ']; return x[0] + ' ' + (lg ? TL(lg, x[1], x[2], x[3]) : pageL(x[1], x[2], x[3])); }
@@ -123,6 +128,7 @@
       '<div class="no-print" style="display:flex;gap:6px;flex-wrap:wrap;align-items:center"><button class="btn small" onclick="document.getElementById(\'cfinFile\').click()">📥 ' + H('匯入結算 Excel', 'Import settlement Excel', 'នាំចូល Excel') + '</button><input type="file" id="cfinFile" accept=".xlsx,.xls" multiple style="display:none" onchange="CFIN.onFile(event)">' +
       '<select id="cfinLang" class="btn small" onchange="CFIN.setLang(this.value)" title="' + H('摘要／核可語言', 'Message language', 'ភាសា') + '">' + Object.keys(LG).map(k => '<option value="' + k + '"' + (ST.lang === k ? ' selected' : '') + '>' + E(LG[k]) + '</option>').join('') + '</select>' +
       '<button class="btn small" onclick="CFIN.edit()">➕ ' + H('新增', 'Add', 'បន្ថែម') + '</button>' +
+      '<input id="cfinActor" class="btn small" style="width:110px" placeholder="' + H('檢查人', 'Checked by', 'អ្នកពិនិត្យ') + '" value="' + E(actor()) + '" onchange="try{localStorage.setItem(\'ac_hra_contract_actor_v73\',this.value.trim())}catch(e){}">' +
       '<select id="cfinRoute" class="btn small" onchange="CFIN.setRoute(this.value)" title="' + H('核可路徑', 'Approval route', 'ផ្លូវអនុម័ត') + '"><option value="review"' + (ST.route !== 'direct' ? ' selected' : '') + '>👥 ' + H('群組審核 → 核可', 'Review → approve', 'ពិនិត្យ → អនុម័ត') + '</option><option value="direct"' + (ST.route === 'direct' ? ' selected' : '') + '>🚀 ' + H('直送核可', 'Direct approval', 'អនុម័តផ្ទាល់') + '</option></select>' +
       '<button class="btn small ghost" id="cfinSum" onclick="CFIN.send(false)">📱 ' + H('摘要', 'Summary', 'សង្ខេប') + '</button><button class="btn small gold" id="cfinApp" onclick="CFIN.send(true)">✅ ' + H('核可', 'Approval', 'អនុម័ត') + '</button><button class="btn small success" onclick="CFIN.exportX()">⬇ Excel</button></div></div>';
     h += '<div class="kpi-strip" style="margin:8px 0">' + [[H('人數', 'People', 'ចំនួន'), rows.length, '#1e3a8a'], [H('應付合計', 'Total payable', 'សរុបត្រូវបង់'), $(tot), '#0f766e'], [H('其中 5%', 'of which 5%', '5%'), $(five), '#7c3aed'], [H('計算待確認', 'Calc. to check', 'ត្រូវពិនិត្យ'), bad, bad ? '#dc2626' : '#059669'], [H('已核可', 'Approved', 'បានអនុម័ត'), rows.filter(x => x.s.review && x.s.review.s === 'approved').length, '#059669']].map(k => '<div class="kpi"><div class="kpi-n" style="color:' + k[2] + '">' + k[1] + '</div><div class="kpi-l">' + k[0] + '</div></div>').join('') + '</div>';
@@ -141,14 +147,25 @@
   }
 
   /* ── 摘要／核可 ── */
+  /* 每筆算式＋核對（跟半年 5% 核可卡一樣：重算相符 ✔、不符 ≠）——12/17 Paul：要像餐費那樣顯示金額與是否 OK */
+  function calcOf(s, lg) { const T = (z, e, k) => TL(lg, z, e, k); const re = r2((+s.lastSalary || 0) + (+s.noticePay || 0) + (+s.annualPaid || 0) + (+s.severance5 || 0)), ok = Math.abs(re - (+s.netPay || 0)) <= 0.02 && (s.manual || !s.check || s.check.ok);
+    return { calc: (T('薪', 'Sal', 'ប្រាក់ខែ') + ' ' + $(s.lastSalary) + (s.noticePay ? ' + ' + T('預告', 'Notice', 'ជូនដំណឹង') + ' ' + $(s.noticePay) : '') + ' + ' + T('年假', 'AL', 'ឈប់') + ' ' + $(s.annualPaid) + ' (' + s.annualDay + T('天', 'd', 'ថ្ងៃ') + ') + 5% ' + $(s.severance5) + ' = ' + $(re) + (ok ? ' ✔' : ' ≠ ' + $(s.netPay)) + ' · ' + T('平均', 'Avg', 'មធ្យម') + ' ' + $(s.averageSalary)).slice(0, 220), verified: ok }; }
+  function cum(period) { const ym = String(period || '').slice(0, 7), y = ym.slice(0, 4), A = all(); const m = A.filter(x => String(x.s.settleDate).slice(0, 7) === ym), yy = A.filter(x => String(x.s.settleDate).slice(0, 4) === y && String(x.s.settleDate).slice(0, 7) <= (ym || '9999')); const sum = a => a.reduce((n, x) => n + (+x.s.netPay || 0), 0); return { ym, y, m: { n: m.length, amt: sum(m) }, yt: { n: yy.length, amt: sum(yy) } }; }
+  function statsLines(period, lg) { const T = (z, e, k) => TL(lg, z, e, k), c = cum(period); if (!/^\d{4}-\d{2}$/.test(c.ym)) return []; return ['📅 ' + T('本月累計', 'Month', 'ខែ') + ' ' + c.ym + '：' + c.m.n + ' ' + T('人', 'ppl', 'នាក់') + ' · ' + $(c.m.amt), '🗓 ' + T('今年累計', 'YTD', 'ឆ្នាំ') + ' ' + c.y + '-01～' + c.ym.slice(5) + '：' + c.yt.n + ' ' + T('人', 'ppl', 'នាក់') + ' · ' + $(c.yt.amt)]; }
+  function actor() { try { return (localStorage.getItem('ac_hra_contract_actor_v73') || '').trim(); } catch (e) { return ''; } }
   function lines(rows, lg, period) {
     const T = (z, e, k) => TL(lg, z, e, k), tot = rows.reduce((a, x) => a + x.s.netPay, 0);
     const out = ['<b>💵 ' + E(T('合約到期結算', 'Contract-end Settlement', 'ការទូទាត់ផុតកិច្ចសន្យា')) + '</b>', E(T('期間', 'Period', 'រយៈពេល')) + '：' + E(period),
       E(T('人數', 'People', 'ចំនួន')) + '：<b>' + rows.length + '</b> · ' + E(T('應付合計', 'Total payable', 'សរុបត្រូវបង់')) + '：<b>' + $(tot) + '</b>',
       E(T('最後薪資', 'Last salary', 'ប្រាក់ខែចុងក្រោយ')) + ' ' + $(rows.reduce((a, x) => a + x.s.lastSalary, 0)) + ' · ' + E(T('年假', 'Annual leave', 'ឈប់ប្រចាំឆ្នាំ')) + ' ' + $(rows.reduce((a, x) => a + x.s.annualPaid, 0)) + ' · 5% ' + $(rows.reduce((a, x) => a + x.s.severance5, 0)) + (rows.some(x => x.s.noticePay) ? ' · ' + E(T('預告金', 'Notice pay', 'ជូនដំណឹង')) + ' ' + $(rows.reduce((a, x) => a + x.s.noticePay, 0)) : ''), '━━━━━━━━━━'];
-    rows.slice(0, 40).forEach((x, i) => { const s = x.s; out.push('#' + (i + 1) + ' ' + E(s.factoryId) + ' · ' + E(s.name) + ' · ' + E(s.section || x.r.section || '—') + ' · ' + E(s.settleDate) + '\n   ' + E(T('薪', 'Sal', 'ប្រាក់ខែ')) + ' ' + $(s.lastSalary) + ' + ' + E(T('年假', 'AL', 'ឈប់')) + ' ' + $(s.annualPaid) + ' + 5% ' + $(s.severance5) + (s.noticePay ? ' + ' + E(T('預告', 'Notice', 'ជូនដំណឹង')) + ' ' + $(s.noticePay) : '') + ' = <b>' + $(s.netPay) + '</b>' + (s.check && s.check.ok ? '' : ' ⚠')); });
+    rows.slice(0, 40).forEach((x, i) => { const s = x.s; out.push('#' + (i + 1) + ' ' + E(s.factoryId) + ' · ' + E(s.name) + ' · ' + E(s.section || x.r.section || '—') + ' · ' + E(s.settleDate) + '\n   ' + E(T('薪', 'Sal', 'ប្រាក់ខែ')) + ' ' + $(s.lastSalary) + ' + ' + E(T('年假', 'AL', 'ឈប់')) + ' ' + $(s.annualPaid) + ' + 5% ' + $(s.severance5) + (s.noticePay ? ' + ' + E(T('預告', 'Notice', 'ជូនដំណឹង')) + ' ' + $(s.noticePay) : '') + ' = <b>' + $(s.netPay) + '</b> ' + (calcOf(s, lg).verified ? '✅' : '⚠') + (s.manual ? ' ✏️' : '')); });
     if (rows.length > 40) out.push('… +' + (rows.length - 40));
-    const bad = rows.filter(x => !x.s.check || !x.s.check.ok).length; if (bad) out.push('⚠ ' + E(T(bad + ' 人重算跟 Excel 不一致', bad + ' differ from the Excel calculation', bad + ' នាក់ខុសពី Excel')));
+    const vs = rows.map(x => calcOf(x.s, lg)), bad = vs.filter(v => !v.verified).length, ed = rows.filter(x => x.s.manual).length;
+    out.push('━━━━━━━━━━');
+    out.push(bad ? '🔴 ' + E(T(bad + ' 筆重算不一致，請先檢查', bad + ' row(s) do not recalculate — check first', bad + ' ជួរមិនត្រូវ')) : '🟢 ' + E(T('逐筆重算：最後薪資＋預告＋年假＋5% ＝ 合計，' + (ed ? '' : '與 HR Excel 一致，') + '核對正確 Verified', 'Recalculated row by row: salary + notice + annual leave + 5% = total' + (ed ? '' : ', matches the HR Excel') + ' — Verified', 'បានផ្ទៀងផ្ទាត់')));
+    if (ed) out.push('✏️ ' + E(T(ed + ' 筆是線上修改過的金額', ed + ' row(s) edited online', ed + ' កែអនឡាញ')));
+    statsLines(period, lg).forEach(l => out.push(E(l)));
+    if (actor()) out.push('🔎 ' + E(T('檢查人 Checked by', 'Checked by', 'អ្នកពិនិត្យ')) + '：' + E(actor()));
     return out;
   }
   function busy(id, on, txt) { const b = document.getElementById(id); if (!b) return; if (on) { b.dataset.o = b.innerHTML; b.disabled = true; b.innerHTML = '⏳ ' + txt; } else { b.disabled = false; if (b.dataset.o) b.innerHTML = b.dataset.o; } }
@@ -163,22 +180,22 @@
       const glang = lg === 'zh' || lg === 'zhen' ? 'zh' : 'en';
       let x;
       if (review) {
-        const items = rows.map(r => { const s = r.s, key = 'CONTEND|' + s.factoryId + '|' + s.settleDate; return { key, itemId: key, kind: 'contract_end_settlement', empId: s.factoryId, name: s.name, dept: r.r.dept || '', group: s.section || r.r.section || '', position: r.r.position || '', period: s.settleDate, amount: s.netPay,
-          info: T('最後薪資', 'Last salary', 'ប្រាក់ខែចុងក្រោយ') + ' ' + $(s.lastSalary) + ' · ' + T('年假', 'Annual leave', 'ឈប់ប្រចាំឆ្នាំ') + ' ' + s.annualDay + ' ' + T('天', 'd', 'ថ្ងៃ') + ' ' + $(s.annualPaid) + ' · 5% ' + $(s.severance5) + (s.noticePay ? ' · ' + T('預告金', 'Notice', 'ជូនដំណឹង') + ' ' + $(s.noticePay) : '') + ' · ' + T('入職', 'Joined', 'ចូល') + ' ' + s.joinDate, note: s.remarks || '' }; });
+        const items = rows.map(r => { const s = r.s, key = 'CONTEND|' + s.factoryId + '|' + s.settleDate; return Object.assign({ key, itemId: key, kind: 'contract_settlement', subKind: 'contract_end', empId: s.factoryId, name: s.name, dept: r.r.dept || '', group: s.section || r.r.section || '', position: r.r.position || '', period: s.settleDate, amount: s.netPay,
+          info: T('最後薪資', 'Last salary', 'ប្រាក់ខែចុងក្រោយ') + ' ' + $(s.lastSalary) + ' · ' + T('年假', 'Annual leave', 'ឈប់ប្រចាំឆ្នាំ') + ' ' + s.annualDay + ' ' + T('天', 'd', 'ថ្ងៃ') + ' ' + $(s.annualPaid) + ' · 5% ' + $(s.severance5) + (s.noticePay ? ' · ' + T('預告金', 'Notice', 'ជូនដំណឹង') + ' ' + $(s.noticePay) : '') + ' · ' + T('入職', 'Joined', 'ចូល') + ' ' + s.joinDate, note: (s.remarks || '') + (s.manual ? ' ✏️' : '') }, calcOf(s, lg)); });
         const total = r2(items.reduce((a, y) => a + y.amount, 0));
-        x = await g.contractGasPost({ action: 'approvalRequest', type: 'approvalRequest', module: 'contract', scope: 'contract_end', title: T('合約到期結算核可', 'Contract-end Settlement Approval', 'អនុម័តការទូទាត់ផុតកិច្ចសន្យា'), batch: 'CEND-' + String(period).replace(/[^0-9A-Za-z]/g, ''), period: String(period), route: ST.route === 'direct' ? 'direct' : 'review', lang: glang, langMode: lg, count: items.length, items,
-          idempotencyKey: 'contract_end|' + period + '|' + items.map(y => y.itemId + ':' + y.amount).sort().join(','), requestedBy: 'contract_web', requestedAt: new Date().toISOString(), summary: { records: items.length, totalAmount: total }, text: g.hraSecTelegramFormat ? g.hraSecTelegramFormat(lines(rows, lg, period).join('\n')) : lines(rows, lg, period).join('\n') });
+        x = await g.contractGasPost({ action: 'approvalRequest', type: 'approvalRequest', module: 'contract', scope: 'contract', subScope: 'contract_end', stats: statsLines(period, lg), inspector: actor() || 'HRA', applicant: actor() || 'HRA', checker: actor() || 'HRA', title: T('合約到期結算核可', 'Contract-end Settlement Approval', 'អនុម័តការទូទាត់ផុតកិច្ចសន្យា'), batch: 'CEND-' + String(period).replace(/[^0-9A-Za-z]/g, ''), period: String(period), route: ST.route === 'direct' ? 'direct' : 'review', lang: glang, langMode: lg, count: items.length, items,
+          idempotencyKey: 'contract_end|' + period + '|' + items.map(y => y.itemId + ':' + y.amount).sort().join(','), requestedBy: actor() || 'contract_web', requestedAt: new Date().toISOString(), summary: { records: items.length, totalAmount: total }, text: g.hraSecTelegramFormat ? g.hraSecTelegramFormat(lines(rows, lg, period).join('\n')) : lines(rows, lg, period).join('\n') });
         if (x.closed) { g.toast(pageL('本批已完成核可，不重複發送', 'Batch already closed', 'បានបិទរួច'), 'warning'); syncLedger(false); return; }
         if (!x.messageId && !x.sentToGroup && !x.sent && !x.alreadyPending && !x.reused) throw new Error(pageL('Telegram 未確認送達', 'Delivery not confirmed', 'មិនទាន់បញ្ជាក់'));
         const now = new Date().toISOString();
-        for (const r of rows) { if (r.s.review && r.s.review.s === 'approved') continue; const rec = C().conts.find(c => c.id === r.r.id); if (!rec) continue; const ss = rec.settlements.map(s => s === r.s || (s.kind === 'finish' && s._k === r.s._k) ? { ...s, review: { s: 'sent', at: now } } : s); const nrec = { ...rec, settlements: ss, updatedAt: now }; await g.dbPut('dashConts', nrec); const A0 = C().conts, j = A0.findIndex(c => c.id === rec.id); if (j >= 0) A0[j] = nrec; }
-        try { g.contractPublishMirrors && g.contractPublishMirrors(); g.scheduleContractSync && g.scheduleContractSync('approval'); } catch (e) {}
+        for (const r of rows) { if (r.s.review && r.s.review.s === 'approved') continue; putRow({ ...r.s, review: { s: 'sent', at: now, batch: x.batch || '' } }); }
+        flush('contract-end-approval');
       } else {
-        x = await g.contractGasPost({ action: 'telegram', type: 'notify', tool: 'contract', module: 'contract', scope: 'contract_end', period: String(period).slice(0, 7), messageType: 'summary', lang: glang, langMode: lg, text: g.hraSecTelegramFormat ? g.hraSecTelegramFormat(lines(rows, lg, period).join('\n')) : lines(rows, lg, period).join('\n') });
+        x = await g.contractGasPost({ action: 'telegram', type: 'notify', tool: 'contract', module: 'contract', scope: 'contract_end', period: String(period).slice(0, 7), messageType: 'summary', lang: glang, langMode: lg, stats: statsLines(period, lg), inspector: actor() || 'HRA', text: g.hraSecTelegramFormat ? g.hraSecTelegramFormat(lines(rows, lg, period).join('\n')) : lines(rows, lg, period).join('\n') });
         if (!x.messageId && !x.sentToGroup && !x.sent) throw new Error(pageL('Telegram 未確認送達', 'Delivery not confirmed', 'មិនទាន់បញ្ជាក់'));
       }
       g.toast((review ? pageL('✅ 核可已送出 ', '✅ Approval sent ', '✅ បានផ្ញើ ') : pageL('✅ 摘要已送出 ', '✅ Summary sent ', '✅ បានផ្ញើ ')) + rows.length + (x.alreadyPending || x.reused ? ' · ' + pageL('已刷新原待核訊息', 'existing pending message refreshed', '') : ''), 'success'); render();
-    } catch (e) { console.error('[contract-end]', e); g.toast(pageL('送出失敗：', 'Send failed: ', 'បរាជ័យ៖ ') + e.message, 'danger'); }
+    } catch (e) { console.error('[contract-end]', e); try { localStorage.setItem('ac_hra_cfin_lasterr', new Date().toISOString() + ' ' + e.message); } catch (_) {} g.toast(pageL('送出失敗：', 'Send failed: ', 'បរាជ័យ៖ ') + e.message, 'danger'); }
     finally { busy(bid, false); }
   }
   let ledAt = 0, ledJob = null;
@@ -187,11 +204,9 @@
     if (!all().some(x => x.s.review && x.s.review.s === 'sent')) return; ledAt = Date.now();
     ledJob = (async () => { try { const d = await g.contractGasPost({ action: 'approvalLedger', module: 'contract' }), led = (d && d.decisions) || {}; let ch = 0;
       for (const k of Object.keys(led)) { const m = String(k).match(/^CONTEND\|([^|]+)\|(\d{4}-\d{2}-\d{2})/); if (!m) continue; const v = led[k] || {}, s = String(v.s || '').toLowerCase(); if (!['approved', 'rejected'].includes(s)) continue;
-        const rec = C().conts.find(c => String(c.factoryId) === m[1] && (c.settlements || []).some(x => x.kind === 'finish' && x.settleDate === m[2])); if (!rec) continue;
-        const it = rec.settlements.find(x => x.kind === 'finish' && x.settleDate === m[2]); if (it.review && it.review.s === s) continue;
-        const ss = rec.settlements.map(x => x === it ? { ...x, review: { s, at: v.at || '', by: v.by || '' } } : x), nrec = { ...rec, settlements: ss, updatedAt: new Date().toISOString() };
-        await g.dbPut('dashConts', nrec); const A0 = C().conts, j = A0.findIndex(c => c.id === rec.id); if (j >= 0) A0[j] = nrec; ch++; }
-      if (ch) { try { g.contractPublishMirrors && g.contractPublishMirrors(); } catch (e) {} render(); if (!silent) g.toast(pageL('已更新合約到期結算核可結果 ', 'Contract-end approval results updated ', '') + ch, 'success'); }
+        const it = rowsAll().find(x => !x._deleted && String(x.factoryId) === m[1] && x.settleDate === m[2]); if (!it || (it.review && it.review.s === s)) continue;
+        putRow({ ...it, review: { s, at: v.at || '', by: v.by || '' } }); ch++; }
+      if (ch) { flush('contract-end-ledger'); render(); if (!silent) g.toast(pageL('已更新合約到期結算核可結果 ', 'Contract-end approval results updated ', '') + ch, 'success'); }
     } catch (e) { if (!silent) g.toast(e.message, 'danger'); } finally { ledJob = null; } })(); return ledJob;
   }
   function exportX() {
@@ -202,9 +217,9 @@
   async function onFile(ev) { const fs = [...(ev.target.files || [])]; let msg = []; for (const f of fs) { try { const wb = XLSX.read(await f.arrayBuffer(), { type: 'array', cellDates: true }); const r = await importWb(wb, f.name); if (!r) msg.push(f.name + '：' + pageL('不是合約到期結算檔', 'not a contract-end file', '')); else msg.push(f.name + '：' + r.n + pageL(' 人', ' people', ' នាក់') + (r.bad ? ' · ⚠ ' + r.bad : '') + (r.warn.length ? ' · ' + r.warn.join('；') : '')); } catch (e) { msg.push(f.name + '：❌ ' + e.message); } } ev.target.value = ''; g.toast(msg.join('\n'), 'success'); render(); }
   function preview(lg) { let period = 'ALL'; try { period = g.currentDashKey('cont'); } catch (e) {} return lines(inPeriod(), lg || ST.lang, period).join('\n').replace(/<[^>]+>/g, ''); }
   /* ── 線上新增／編輯／刪除（12/17 Paul：匯入後要能改、增減、儲存） ── */
-  function findK(k) { const [id, d] = String(k || '').split('|'); for (const r of C().conts) for (const s of (r.settlements || [])) if (s && s.kind === 'finish' && String(s.factoryId) === id && s.settleDate === d) return { r, s }; return null; }
+  function findK(k) { const [id, d] = String(k || '').split('|'); const s = rowsAll().find(x => !x._deleted && String(x.factoryId) === id && x.settleDate === d); return s ? { r: recOf(s), s } : null; }
   function recalc(s) { const sum = (s.months || []).reduce((a, x) => a + (+x.amt || 0), 0), avg = s.months && s.months.length ? sum / s.months.length : 0; s.monthSum = r2(sum); s.averageSalary = r2(avg); s.annualPaid = r2(avg / 26 * (+s.annualDay || 0)); s.severance5 = r2(sum * 0.05); s.netPay = r2((+s.lastSalary || 0) + (+s.noticePay || 0) + s.annualPaid + s.severance5); return s; }
-  async function saveTo(rec, ss) { const now = new Date().toISOString(), nrec = { ...rec, settlements: ss, updatedAt: now }; await g.dbPut('dashConts', nrec); const A0 = C().conts, j = A0.findIndex(x => x.id === rec.id); if (j >= 0) A0[j] = nrec; else A0.push(nrec); try { g.contractPublishMirrors && g.contractPublishMirrors(); g.scheduleContractSync && g.scheduleContractSync('finish-edit'); } catch (e) {} }
+
   function edit(k) {
     const x = k ? findK(k) : null, s = x ? JSON.parse(JSON.stringify(x.s)) : { kind: 'finish', factoryId: '', name: '', section: '', joinDate: '', settleDate: new Date().toISOString().slice(0, 10), lastSalary: 0, noticePay: 0, annualDay: 0, months: [], remarks: '' };
     const H = (z, e, k2) => E(pageL(z, e, k2)); document.getElementById('cfinEd') && document.getElementById('cfinEd').remove();
@@ -226,15 +241,15 @@
       const t = read(); if (!t.factoryId || !/^\d{4}-\d{2}-\d{2}$/.test(t.settleDate)) { g.toast(pageL('請填工號和結算日', 'Enter ID and settle date', 'សូមបំពេញ'), 'warning'); return; }
       const now = new Date().toISOString(); t._k = 'FIN|' + t.settleDate; t.manual = true; t.editedAt = now; t.updatedAt = now; t.check = { ok: true, diffs: [], manual: true };
       if (s.review && s.review.s === 'approved' && r2(s.netPay) !== r2(t.netPay)) t.review = { s: 'changed', was: s.review, wasNet: s.netPay };
-      if (x) { const ss = (x.r.settlements || []).filter(z => z !== x.s && !(z.kind === 'finish' && z._k === x.s._k)); if (String(x.r.factoryId) === t.factoryId) { ss.push(t); await saveTo(x.r, ss); } else { await saveTo(x.r, ss); await apply([t]); } }
-      else await apply([t]);
+      if (x && rid(x.s) !== rid(t)) { putRow({ ...x.s, _deleted: true }); } putRow(t); flush('contract-end-edit');
       d.remove(); g.toast(pageL('已儲存 ✅', 'Saved ✅', 'បានរក្សាទុក ✅'), 'success'); render();
     };
   }
   async function del(k) {
     const x = findK(k); if (!x) return;
     if (!confirm(pageL('刪除這筆合約到期結算？\n', 'Delete this contract-end settlement?\n', 'លុប?\n') + x.s.factoryId + ' ' + x.s.name + ' · ' + x.s.settleDate + ' · ' + $(x.s.netPay))) return;
-    await saveTo(x.r, (x.r.settlements || []).filter(z => z !== x.s)); g.toast(pageL('已刪除', 'Deleted', 'បានលុប'), 'success'); render();
+    putRow({ ...x.s, _deleted: true, deletedAt: new Date().toISOString() }); flush('contract-end-delete'); g.toast(pageL('已刪除', 'Deleted', 'បានលុប'), 'success'); render();
   }
-  g.CFIN = { version: '1.1', edit, del, setRoute: v => { ST.route = v; try { localStorage.setItem('ac_hra_cfin_route', v); } catch (e) {} }, preview, parse, isFinishWb, importWb, render, send, syncLedger, exportX, onFile, setLang: v => { ST.lang = v; try { localStorage.setItem('ac_hra_cfin_lang', v); } catch (e) {} }, toggle: k => { ST.open[k] = !ST.open[k]; render(); }, all };
+  setTimeout(() => { try { if (g._cfinPending) { cloudApply(g._cfinPending); g._cfinPending = null; } } catch (e) {} }, 0);
+  g.CFIN = { version: '1.2', cloudRows, cloudApply, edit, del, setRoute: v => { ST.route = v; try { localStorage.setItem('ac_hra_cfin_route', v); } catch (e) {} }, preview, parse, isFinishWb, importWb, render, send, syncLedger, exportX, onFile, setLang: v => { ST.lang = v; try { localStorage.setItem('ac_hra_cfin_lang', v); } catch (e) {} }, toggle: k => { ST.open[k] = !ST.open[k]; render(); }, all };
 })(window);
