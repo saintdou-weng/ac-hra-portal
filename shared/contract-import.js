@@ -81,6 +81,8 @@ var ContractImporter = (function () {
           if(!/\.(xlsx|xls)$/i.test(f.name))throw new Error(L('請選擇 Excel 檔案','Select an Excel workbook','សូមជ្រើសឯកសារ Excel'));
           const wb=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:false}),p=parse(wb,f.name);
           if(p.records.length){const n=await apply(p);prob=true;total+=p.records.length;outcomes.push(f.name+'\n'+L('試用期','Probation','សាកល្បង')+' '+p.records.length+' · '+L('新增','Added','បន្ថែម')+' '+n.added+' / '+L('更新','Updated','កែប្រែ')+' '+n.updated+' / '+L('未變','Unchanged','មិនផ្លាស់ប្តូរ')+' '+n.unchanged+' / '+L('待確認','Review','ពិនិត្យ')+' '+n.conflicts+'\n'+p.sheets.map(s=>s.name+' '+s.count).join(' · ')+(p.warnings.length?'\n'+p.warnings.join('\n'):''));}
+          /* 2026-12-17 Paul：合約到期不續約的結算檔（Finish Contract pay add 5%）也從這裡匯入 → contract-finish.js */
+          if(window.CFIN&&CFIN.isFinishWb(wb)){const wb2=XLSX.read(await f.arrayBuffer(),{type:'array',cellDates:true}),fr=await CFIN.importWb(wb2,f.name);if(fr&&fr.n){cont=true;total+=fr.n;outcomes.push(f.name+'\n'+L('合約到期結算','Contract-end settlement','ការទូទាត់ផុតកិច្ចសន្យា')+' '+fr.n+(fr.bad?' · ⚠ '+fr.bad:' · ✅'));continue;}}
           const renewal=parseRenewalWorkbook(wb,f.name);let rn=0;if(renewal.length){const rr=await importRenewalRows(renewal);rn=rr.added+rr.updated;cont=true;total+=rn;outcomes.push(f.name+'\nRenewal / 續約 '+renewal.length+' · Added '+rr.added+' / Updated '+rr.updated+' / Conflicts '+rr.conflicts);if(rn){const month=renewal[0].endDate.slice(0,7);contMode='month';setDashPivot('cont',dateFromDashKey(month,'month'));}}
           if(renewal.length)continue;
           const m=await contractImportMasterFromWorkbook(wb,f.name),st=contractSettlementRowsFromWorkbook(wb,f.name);
