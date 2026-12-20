@@ -385,7 +385,7 @@
   function show() {
     if (doc.getElementById('hra-gate') || ok()) return;
     var box = doc.createElement('div'); box.id = 'hra-gate';
-    box.innerHTML = '<form autocomplete="off"><h1>🏥 AC HRA Portal</h1><p>' + L('請輸入平台密碼（輸入一次，這台裝置會記住）', 'Enter the platform password (remembered on this device)', 'សូមបញ្ចូលពាក្យសម្ងាត់') + '</p>' +
+    box.innerHTML = '<form autocomplete="off"><h1>🏥 PSJ HRA Portal</h1><p>' + L('請輸入平台密碼（輸入一次，這台裝置會記住）', 'Enter the platform password (remembered on this device)', 'សូមបញ្ចូលពាក្យសម្ងាត់') + '</p>' +
       '<input type="password" name="pw" autofocus aria-label="password" autocomplete="current-password"><button type="submit">' + L('進入', 'Enter', 'ចូល') + '</button><div class="err" role="alert"></div></form>';
     doc.body.appendChild(box);
     var f = box.querySelector('form'), inp = f.querySelector('input'), err = f.querySelector('.err');
