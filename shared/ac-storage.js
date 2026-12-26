@@ -16,6 +16,20 @@
 (function (w) {
   'use strict';
   if (w.ACStorage) return;
+  /* 2026-12-26 HRA 預設雲端：新裝置不用手動貼 GAS 網址；舊合約頁誤存的舊 GAS 自動改回 HRA Portal GAS */
+  try {
+    if (/ac-hra-/i.test(String(w.location && w.location.pathname || ''))) {
+      var HG = 'https://script.google.com/macros/s/AKfycbya4jZG7YixRmumt9vKA-5Cv92jP8fi_o4toiU-8J2exQCYBhBsLOtN4kX9hoKqzp12/exec';
+      var BAD = /AKfycbwVxpnEQGhEHkKt6RTTp-EEEf8Unr7qg0yITiyu8zIXS1tHJrKZL73To7FOikBsatKU/;
+      var L0 = w.localStorage, ka = 'vrt_att_cloud_v1_url', kb = 'ac_hra_gas_url';
+      var va = String(L0.getItem(ka) || '').trim(), vb = String(L0.getItem(kb) || '').trim();
+      if (BAD.test(va)) va = ''; if (BAD.test(vb)) vb = '';
+      var v = va || vb || HG;
+      if (String(L0.getItem(ka) || '').trim() !== v) L0.setItem(ka, v);
+      if (String(L0.getItem(kb) || '').trim() !== v) L0.setItem(kb, v);
+      w.HRA_GAS_DEFAULT = HG;
+    }
+  } catch (_) {}
   var doc = w.document, me = doc && doc.currentScript;
   var DB = 'ac_ls_offload', ST = 'kv', VERSION = '1.0';
   var EXACT = Object.create(null), PREFIX = [], MIRROR = Object.create(null), has = Object.prototype.hasOwnProperty;

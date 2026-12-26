@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>PSJ HRA Portal v3</title>
-<script src="shared/ac-storage.js?v=1" data-offload="ac_hra_cloud_state_*,ac_hra_manpower_cloud_manifest_v2,ac_hra_smart_sync_v2_*,vrt_nursing_fees_v2,ac_hra_joins,ac_hra_resigns,vrt_dashProbs,vrt_dashConts,ac_hra_calendar_changes,vrt_emps"></script>
+<script src="shared/ac-storage.js?v=2" data-offload="ac_hra_cloud_state_*,ac_hra_manpower_cloud_manifest_v2,ac_hra_smart_sync_v2_*,vrt_nursing_fees_v2,ac_hra_joins,ac_hra_resigns,vrt_dashProbs,vrt_dashConts,ac_hra_calendar_changes,vrt_emps"></script>
 <link rel="preload" as="script" href="shared/cloud-guard.js?v=2">
 <link rel="preload" as="script" href="shared/hra-smart-sync.js?v=49">
 <link rel="preload" as="script" href="shared/telegram-evidence.js?v=45">
@@ -561,7 +561,7 @@ const MODS = [
   { id:'contract',   lsKey:'ac_hra_contract_db',    getCount: d => Array.isArray(d)?d.length:0 },
   { id:'onboarding', lsKey:'ac_hra_joins',          getCount: d => Array.isArray(d)?d.length:0, extra:'ac_hra_resigns' },
   { id:'maternity',  lsKey:'vrt_maternity_v1',      getCount: d => (d?.employees||d||[]).length },
-  { id:'nursing',    lsKey:'vrt_nursing_fees_v1',   getCount: d => Array.isArray(d)?d.length:0 },
+  { id:'nursing',    lsKey:'vrt_nursing_fees_v2',   getCount: d => Array.isArray(d)?d.length:0 },
   { id:'calendar',   lsKey:'ac_hra_calendar_db',    getCount: d => Array.isArray(d)?d.length:0 },
   { id:'manpower',   lsKey:'ac_hra_manpower_reqs',  getCount: d => Array.isArray(d)?d.length:0, extra:'ac_hra_manpower_recruit' },
   { id:'certificate_visa', lsKey:'ac_hra_certvisa_meta', getCount: d => Number(d?.count)||0, metaOnly:true },
@@ -570,8 +570,16 @@ const MODS = [
   /* 2026-10-27 薪資架構已搬到 HRA-PAY，不再算在本平台筆數 */
 ];
 
-function getLocalCount() {
+function getLocalCount(cloudSnaps) {
+  /* 2026-12-26 本機沒有（資料已搬到 IndexedDB 或換新裝置）的模組，改用雲端筆數，不再顯示 — */
   return MODS.reduce((s, m) => {
+    const cloudN = (cloudSnaps && m.id !== 'attendance' && cloudSnaps[m.id]) ? (Number(cloudSnaps[m.id].recordCount) || 0) : 0;
+    const localN = getLocalOne(m);
+    return s + (localN || cloudN);
+  }, 0);
+}
+function getLocalOne(m) {
+  return [m].reduce((s, m) => {
     try {
       const raw = localStorage.getItem(m.lsKey);
       const d   = raw ? JSON.parse(raw) : null;
@@ -589,7 +597,7 @@ function getLocalCount() {
 function updateStats(cloudSnaps) {
   const total   = document.querySelectorAll('.mod-grid a.mod-btn[href]').length; // actual visible modules
   const snapped = cloudSnaps ? Object.keys(cloudSnaps).filter(k => cloudSnaps[k]?.timestamp).length : 0;
-  const totalRecs = getLocalCount();
+  const totalRecs = getLocalCount(cloudSnaps);
   const timestamps = cloudSnaps
     ? Object.values(cloudSnaps).map(s=>s?.timestamp).filter(Boolean).sort().reverse()
     : [];
