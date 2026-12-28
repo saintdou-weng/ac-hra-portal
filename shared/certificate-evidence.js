@@ -17,16 +17,17 @@ var CertificateEvidence=(function(){
   function record(kind,id,month){const view=certificateMonthView(month);return (kind==='person'?view.people:view.certificates).find(r=>r.id===id);}
   function title(r){return r.name||[r.nickname,r.nameEn||r.nameKh].filter(Boolean).join(' / ')||r.id;}
   function dispose(s){(s?.pending||[]).forEach(p=>{if(p.preview&&URL.revokeObjectURL)URL.revokeObjectURL(p.preview);});}
-  function session(slot,r,kind,month){dispose(sessions[slot]);return sessions[slot]={slot,id:r.id||uid('cert'),kind:kind||'certificate',month:month||certificateViewMonth(),items:clone(evidence(r,month)),pending:[],original:clone(evidence(r,month)),dirty:false};}
+  function session(slot,r,kind,month){dispose(sessions[slot]);return sessions[slot]={slot,id:r.id||uid('cert'),kind:kind||'certificate',month:month||certificateViewMonth(),items:clone(evidence(r,month)),pending:[],original:clone(evidence(r,month)),dirty:false,expiryProof:r.expiryVerification?.evidenceId||''};}
   function card(a,index,slot,removable){return `<div class="cv-file"><a href="${esc(url(a)||'#')}" target="_blank" rel="noopener">${thumbnail(a)}<span>${esc(name(a))}</span></a>${a.shareWarning?`<small>${esc(L('連結權限需確認；可由 GAS 發送原檔。','Check link permissions; GAS can send the file.','សូមពិនិត្យសិទ្ធិតំណ។'))}</small>`:''}${removable?`<button type="button" class="btn small red" data-cv-remove="${index}" data-slot="${slot}">${L('移除','Remove','ដកចេញ')}</button>`:''}</div>`;}
   function renderSession(slot){
     const s=sessions[slot],box=E(slot==='cert'?'certEvidenceList':'cvGalleryFiles');if(!s||!box)return;
     box.classList.add('cv-files');box.innerHTML=s.items.map((a,i)=>card(a,i,slot,!s.readonly)).join('')+s.pending.map((p,i)=>card(p.meta||{originalName:p.file.name,mimeType:p.file.type,previewUrl:p.preview,url:p.preview},s.items.length+i,slot,true).replace('</div>',`<small>${esc(p.error|| (p.meta?L('已上傳，待儲存至紀錄','Uploaded; save to link','បានផ្ទុក; រក្សាទុកដើម្បីភ្ជាប់'):L('待儲存／上傳','Not saved / uploaded yet','មិនទាន់រក្សាទុក')))}</small></div>`)).join('');
+    if(slot==='cert'&&E('certExpiryProof')){const sel=E('certExpiryProof'),pid=a=>String(a.id||a.fileId||a.url||a.downloadUrl||'');sel.innerHTML='<option value="">'+esc(L('未確認','Unverified'))+'</option>'+s.items.filter(a=>pid(a)).map(a=>'<option value="'+esc(pid(a))+'">'+esc(name(a))+'</option>').join('');sel.value=s.expiryProof||'';sel.onchange=()=>s.expiryProof=sel.value;for(const field of ['certStart','certExpiry'])E(field).onchange=()=>{s.expiryProof='';sel.value='';};}
     if(!s.items.length&&!s.pending.length)box.textContent=L('尚無照片／PDF','No photos / PDFs','គ្មានរូបភាព / PDF');
     box.querySelectorAll('[data-cv-remove]').forEach(b=>{b.disabled=saving;b.onclick=()=>{if(saving)return;const n=Number(b.dataset.cvRemove);if(n<s.items.length)s.items.splice(n,1);else{const [p]=s.pending.splice(n-s.items.length,1);if(p?.preview&&URL.revokeObjectURL)URL.revokeObjectURL(p.preview);}s.dirty=true;renderSession(slot);};});
   }
   function startForm(r){session('cert',r,'certificate');renderSession('cert');const history=E('certVersionHistory');history.innerHTML=(r.versions||[]).slice().reverse().map(v=>`<div><b>${esc(v.effectiveFrom||'—')}</b> · ${esc(v.startDate||'—')} → ${esc(v.expiryDate||'—')}<div>${(v.evidence||[]).map(a=>`<a href="${esc(url(a)||'#')}" target="_blank" rel="noopener">📎 ${esc(name(a))}</a>`).join(' · ')||'—'}</div></div>`).join('')||'—';}
-  function prepareNewCycle(){const s=sessions.cert;if(!s)return;s.newCycle=true;s.items=[];s.dirty=true;renderSession('cert');}
+  function prepareNewCycle(){const s=sessions.cert;if(!s)return;s.newCycle=true;s.items=[];s.expiryProof='';s.dirty=true;renderSession('cert');}
   function editDocument(id,type){
     if(!certificateCanEdit()||!['passport','visa','workPermit','residence'].includes(type))return;
     const month=certificateViewMonth(),p=record('person',id,month);if(!p)return;
@@ -70,7 +71,7 @@ var CertificateEvidence=(function(){
       if(M.hash(evidence(old))!==M.hash(M.fileList(change.evidence||[],month))){r.evidenceRevisionAt=r.updatedAt;r.evidenceEffectiveFrom=month;}
       if(kind==='certificate'){
         r.versions=clone(old.versions||[]);const v={effectiveFrom:month,startDate:r.startDate||'',expiryDate:r.expiryDate||'',renewalDate:r.renewalDate||'',cost:r.cost,costText:r.costText,costIsRate:r.costIsRate,unitPrice:r.unitPrice,quantity:r.quantity,feeUnit:r.feeUnit,feePeople:r.feePeople,remark:r.remark||'',evidence:clone(r.evidence||[]),evidenceRevisionAt:r.evidenceRevisionAt||'',updatedAt:r.updatedAt};
-        const prev=r.versions.find(x=>x.effectiveFrom===month&&x.source!=='excel');if(prev)Object.assign(prev,v);else r.versions.push(v);
+        const prev=r.versions.filter(x=>x.effectiveFrom===month&&x.source!=='excel').sort((a,b)=>String(b.updatedAt||'').localeCompare(String(a.updatedAt||'')))[0];if(reason==='New certificate cycle issued'){if(!r.versions.some(x=>x.startDate===(old.startDate||'')&&x.expiryDate===(old.expiryDate||'')&&x.renewalDate===(old.renewalDate||'')))r.versions.push({effectiveFrom:String(old.startDate||month).slice(0,7),startDate:old.startDate||'',expiryDate:old.expiryDate||'',renewalDate:old.renewalDate||'',evidence:clone(old.evidence||[]),updatedAt:old.updatedAt||'',source:'previous-cycle'});r.versions.push(v);}else if(prev)Object.assign(prev,v);else r.versions.push(v);
       }
       if(index>=0)list[index]=r;else list.push(r);
       if(!r.createdAt)r.createdAt=r.updatedAt;if(!r.source)r.source='online';
@@ -98,17 +99,20 @@ var CertificateEvidence=(function(){
     if(!/^20\d{2}-(0[1-9]|1[0-2])$/.test(month)||month<M.monthAt()){toast(tr('historicalReadOnly'));return false;}
     saving=true;showLoading(L('儲存證書與附件…','Saving certificate and files…','កំពុងរក្សាទុកវិញ្ញាបនបត្រ…'));
     try{
-      if(s.newCycle&&(!val('certExpiry')&&!val('certRenewal')))throw Error(L('請輸入新證書實際到期／續期日','Enter actual new expiry / renewal date'));
+      if(s.newCycle&&(!val('certStart')||!val('certExpiry')))throw Error(L('請輸入新一期證書實際簽發及到期日','Enter actual issue and expiry dates for the new certificate'));
       if(s.newCycle&&!s.pending.length&&!s.items.length)throw Error(L('新週期需附實際新證書／PDF，不可僅以核可代替','New cycle requires actual new certificate / PDF, not approval alone'));
       const cost=cvFeeRead(),files=await upload(s,month);
       const prior=record('certificate',s.id,month),status=val('certStatus');
       if(s.newCycle&&prior&&[val('certStart'),val('certExpiry'),val('certRenewal')].join('|')===[prior.startDate||'',prior.expiryDate||'',prior.renewalDate||''].join('|'))throw Error(L('新週期日期不可和舊週期完全相同','New cycle dates cannot exactly match the prior cycle'));
+      const proofId=val('certExpiryProof'),proofFile=files.find(a=>String(a.id||a.fileId||a.url||a.downloadUrl||'')===proofId);
+      if(proofId&&(!proofFile||!val('certStart')||!val('certExpiry')))throw Error(L('核對效期必須有簽發日期、到期日及對應附件','Verified expiry requires issue date, expiry date, and matching attachment'));
+      const expiryVerification=proofId?{startDate:val('certStart'),expiryDate:val('certExpiry'),evidenceId:proofId}:null;
       const currentCompletion=val('certCompletedFor');
       const renewalCompleted=status==='complete'?(val('certRenewalCompleted')||
         (prior?.status==='complete'&&prior.renewalCompleted)||todayISO()):'';
       if(renewalCompleted>todayISO())throw Error(L('完成日不可晚於今天。','Completion date cannot be in the future.'));
       await commit('certificate',s.id,month,{renewalCompleted,renewalExpected:val('certRenewalExpected'),renewalNote:val('certRenewalNote'),category:val('certCategory'),name:val('certName'),department:val('certDepartment'),status,contact:val('certContact'),completedForDate:status==='complete'?(currentCompletion||
-        (status==='complete'?(prior?.renewalDate||val('certRenewal')||prior?.expiryDate||val('certExpiry')):'')):'',startDate:val('certStart'),expiryDate:val('certExpiry'),renewalDate:val('certRenewal'),...cost,remark:val('certRemark'),evidence:files},'Certificate and attachments updated');
+        (status==='complete'?(prior?.renewalDate||val('certRenewal')||prior?.expiryDate||val('certExpiry')):'')):'',startDate:val('certStart'),expiryDate:val('certExpiry'),renewalDate:val('certRenewal'),...cost,remark:val('certRemark'),evidence:files,expiryVerification},s.newCycle?'New certificate cycle issued':'Certificate and attachments updated');
       dispose(s);delete sessions.cert;CERT_PENDING_FILES=[];saving=false;closeModal('certModal');renderAll();hideLoading();await confirmCloud();return true;
     }catch(e){toast('❌ '+L('未完成儲存，請重試：','Save incomplete; retry: ','រក្សាទុកមិនទាន់ចប់៖ ')+e.message,7000);return false;}finally{saving=false;hideLoading();renderSession('cert');}
   }
