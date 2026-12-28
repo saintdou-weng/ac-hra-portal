@@ -176,6 +176,8 @@ function parseSettleDetailSheet(rows,sheetName){
         cTravel=cIdx(hdr,/travel/), cAtt=cIdx(hdr,/attend/), cNight=cIdx(hdr,/night\s*shift\s*work/), cHoli=cIdx(hdr,/holiday\s*work/),
         cOtTot=cIdx(hdr,/total\s*work\s*overtime/), cGood=cIdx(hdr,/good\s*working/), cNoOt=cIdx(hdr,/total\s*without\s*ot/),
         cNssf=cIdx(hdr,/បង់វិភាគទាន|nssf|ប ស ស/), cTax=cIdx(hdr,/salary\s*tax/), cLeave=cIdx(hdr,/take\s*leave/), cAbs=cIdx(hdr,/absent/);
+    // A named monetary deduction only; "shutdown day/hour/rate" is not money.
+    var shutdownCols=[];hdr.forEach(function(h,j){if(/shutdown|shut\s*down|suspension|suspend|停工|ផ្អាកការងារ/.test(h)&&!/(?:day|hour|duration|rate|天|日數|時數|比率)/.test(h))shutdownCols.push(j);});var cShutdown=shutdownCols.length===1?shutdownCols[0]:-1;
     if(cId<0||cPay<0)continue;
     var r1=rows[i+2]||[], r2=rows[i+3]||[], jr=rows[i+1]||[];
     var empId=empIdOf(r1[cId]); if(!empId){ r1=rows[i+1]||[]; r2=rows[i+2]||[]; jr=[]; empId=empIdOf(r1[cId]); if(!empId)continue; }
@@ -186,33 +188,79 @@ function parseSettleDetailSheet(rows,sheetName){
       annualBalance:num(r1[cAnnDay]), annualUsed:cAnnDay>=0?num(r1[cAnnDay+1]):null, annualDays:num(r2[cAnnDay]), annualPay:num(r2[cAnnPay]),
       advance:num(r2[cAdv]), travel:num(r2[cTravel]), attBonus:num(r2[cAtt]), nightShift:num(r2[cNight]), holiday:num(r2[cHoli]),
       otTotal:num(r2[cOtTot]), goodWorking:num(r2[cGood]), totalNoOt:num(r2[cNoOt]), nssf:num(r2[cNssf]), tax:num(r2[cTax]),
-      leave:num(r2[cLeave]), absent:num(r2[cAbs]), grandTotal:num(r2[cGrand]), avgSalary:null, tenure:'', probation:'' };
+      leave:num(r2[cLeave]), absent:num(r2[cAbs]), shutdownSheet:cShutdown>=0?moneyOrNull(r2[cShutdown]):null, shutdownColumn:cShutdown>=0?hdr[cShutdown]:'', shutdownAmbiguous:shutdownCols.length>1, grandTotal:num(r2[cGrand]), avgSalary:null, tenure:'', probation:'' };
     /* 右側延伸欄：年資文字、試用結果 */
     r2.forEach(function(v){ var s=cs(v); if(/\d+\s*years?\s*\d+\s*months?\s*\d+\s*days?/i.test(s))d.tenure=s; else if(/^(pass|fail)/i.test(s))d.probation=s; });
     /* 下方「Average =」 */
     for(var k=i+4;k<Math.min(n,i+24);k++){ var rk=rows[k]||[]; var hk=H(rk); if(cIdx(hk,/grand\s*total/)>=0)break; var ai=hk.indexOf('average'); if(ai>=0){ for(var c2=ai+1;c2<rk.length;c2++){ if(rk[c2]!==null&&rk[c2]!==''&&isFinite(+rk[c2])){d.avgSalary=+rk[c2];break;} } break; } }
-    /* 重算：薪資＋餐費＋年假＋交通＋全勤＋夜班＋假日＋OT＋good working ＝ 小計；小計 − 預支 ± NSSF − 稅 ＝ 應付
-       2026-10-28 Paul 決定 NSSF「照表上正負號」：表上是負數＝扣款，正數＝退還／加回（例：5807 的 +5.90）。
-       舊版一律當扣款，正數會算成 − 5.90 → 標成不符。 */
-    /* 2026-12-02 Paul：「ប្រាក់លើកទឹកចិត្ត」（獎勵金／達標獎金）等夾在 Meal fee 和 Annual day 之間的金額欄沒算到，少 $12 被標成不符——這段欄位一律算進收入 */
-    d.incentive=0;if(cMeal>=0&&cAnnDay>cMeal+1){for(var ci=cMeal+1;ci<cAnnDay;ci++){var iv=num(r2[ci]);if(iv)d.incentive+=iv;}}d.incentive=Math.round(d.incentive*100)/100||null;
-    var plus=[d.salaryPay,d.meal,d.incentive,d.annualPay,d.travel,d.attBonus,d.nightShift,d.holiday,d.otTotal,d.goodWorking].map(function(v){return +v||0;});
-    var gross=plus.reduce(function(a,b){return a+b;},0);
-    var ded=(+d.advance||0)+Math.abs(+d.leave||0)+Math.abs(+d.absent||0);
-    var nssf=+d.nssf||0, tax=+d.tax||0;
-    var net=gross-ded+nssf-Math.abs(tax);
-    d.recomputed=Math.round(net*100)/100;
-    d.verified=(d.grandTotal!==null&&Math.abs(d.recomputed-d.grandTotal)<=0.05)&&(d.totalNoOt===null||Math.abs((gross-(+d.otTotal||0)-(+d.goodWorking||0))-d.totalNoOt)<=0.05||Math.abs((gross-(+d.otTotal||0)-(+d.goodWorking||0)-Math.abs(+d.leave||0)-Math.abs(+d.absent||0))-d.totalNoOt)<=0.05);/* 表上 Total without Ot 有的已扣缺勤 */
-    var f=function(v){return (Math.round((+v||0)*100)/100).toString();};
-    var parts=[f(d.salaryPay)]; if(d.meal)parts.push(f(d.meal)+' '+L('餐','meal','អាហារ')); if(d.incentive)parts.push(f(d.incentive)+' '+L('獎勵金','incentive','លើកទឹកចិត្ត')); if(d.annualPay)parts.push(f(d.annualPay)+' '+L('年假','AL','ឈប់')+(d.annualDays?' '+f(d.annualDays)+'d':'')); if(d.travel)parts.push(f(d.travel)+' '+L('交通','travel','ធ្វើដំណើរ')); if(d.attBonus)parts.push(f(d.attBonus)+' '+L('全勤','attend.','វត្តមាន')); if(d.otTotal)parts.push(f(d.otTotal)+' OT'); if(d.nightShift)parts.push(f(d.nightShift)+' '+L('夜班','night','យប់')); if(d.holiday)parts.push(f(d.holiday)+' '+L('假日','holiday','បុណ្យ'));
-    var calc=parts.join(' + ')+' = '+f(gross); if(d.advance)calc+=' − '+f(d.advance)+' '+L('預支','advance','បុរេប្រទាន'); if(nssf)calc+=(nssf<0?' − ':' + ')+f(Math.abs(nssf))+' NSSF'; if(tax)calc+=' − '+f(Math.abs(tax))+' '+L('稅','tax','ពន្ធ'); if(d.leave||d.absent)calc+=' − '+f(Math.abs(+d.leave||0)+Math.abs(+d.absent||0))+' '+L('缺勤','absent','អវត្តមាន');
-    calc+=' = '+f(d.recomputed)+(d.verified?' ✔':' ≠ '+f(d.grandTotal));
-    if(d.workDays!==null&&d.stdDays!==null)calc+=' · '+f(d.workDays)+'/'+f(d.stdDays)+'d';
-    if(d.avgSalary!==null)calc+=' · '+L('平均','avg','មធ្យម')+' '+f(d.avgSalary);
-    d.calc=calc;
+    // Exclude explicit shutdown money from the legacy incentive scan.
+    d.incentive=0;if(cMeal>=0&&cAnnDay>cMeal+1){for(var ci=cMeal+1;ci<cAnnDay;ci++){if(shutdownCols.indexOf(ci)>=0)continue;var iv=num(r2[ci]);if(iv)d.incentive+=iv;}}
+    d.incentive=Math.round(d.incentive*100)/100||null;
+    recalculateDetail(d,LANG);
     out[empId]=d;
   }
   return out;
+}
+
+/* Shared arithmetic for workbook import and attendance-backed resignation review.
+   The imported HR amount is never overwritten. Never infer a shutdown from the
+   difference between grand total and recalculated total. */
+function moneyOrNull(v){
+  if(v===null||v===undefined||String(v).trim()==='')return null;
+  var t=String(v).trim().replace(/[,\s$]/g,'').replace(/^\((.+)\)$/,'-$1');
+  return /^[-+]?\d+(?:\.\d+)?$/.test(t)?Number(t):null;
+}
+function recalculateDetail(input,lang,proof){
+  LANG=lang||'zh';
+  var d=input, round=function(v){return Math.round((v+Number.EPSILON)*100)/100;}, f=function(v){return round(+v||0).toString();};
+  var explicit=d.shutdownSheet!==null&&d.shutdownSheet!==undefined&&isFinite(+d.shutdownSheet),
+      sheet=explicit?Math.abs(+d.shutdownSheet):null, expected=null, applied=0, warning='', mode='none';
+  var pending=proof&&proof.status!=='complete';
+  if(proof&&proof.status==='complete'&&isFinite(+proof.days)&&proof.days>=0&&+d.basic>0)expected=round(+d.basic/26*0.5*proof.days);
+  else if(proof&&proof.status==='complete'&&proof.days===0)expected=0;
+  if(pending)warning=L('停工／出勤待確認','Shutdown/attendance pending','រង់ចាំផ្ទៀងផ្ទាត់ការផ្អាកការងារ')+(proof.reason?' ('+proof.reason+')':'');
+  if(proof&&expected===null&&!pending){pending=true;warning=L('停工薪資基準不足','Shutdown salary basis missing','ខ្វះមូលដ្ឋានប្រាក់ខែ');}
+  var deduction=explicit?sheet:(expected===null?0:expected);
+  if(d.shutdownAmbiguous){pending=true;warning=L('多個停工金額欄，需核對原表','Multiple shutdown amount columns; review source','ត្រូវផ្ទៀងផ្ទាត់តារាង');deduction=0;}
+  if(explicit&&expected!==null&&Math.abs(sheet-expected)>0.05){
+    pending=true;warning=L('停工扣款與出勤不符','Shutdown deduction differs from attendance','ការកាត់ប្រាក់មិនត្រូវនឹងវត្តមាន')+' $'+f(sheet)+' / $'+f(expected);
+  }
+  if(deduction>0){
+    var daily=+d.basic/26, full=+d.workDays*daily,
+        basis=+d.basic>0&&d.workDays!==null&&d.workDays!==undefined&&isFinite(full)&&+d.workDays>0,
+        covers=proof&&proof.status==='complete'&&d.stdDays!=null&&Math.abs(+d.stdDays-(+d.workDays))<0.01,
+        fullMatch=basis&&Math.abs(+d.salaryPay-full)<=0.10,
+        embedded=basis&&Math.abs(+d.salaryPay-(full-deduction))<=0.10;
+    if(!explicit&&(+d.incentive||0)<0){pending=true;warning=L('舊明細獎勵金含負數，需重新匯入','Legacy negative incentive; re-import detail','សូមនាំចូលម្ដងទៀត');}
+    else if(embedded&&!fullMatch&&(explicit||covers)){mode='included';}
+    else if(fullMatch&&(explicit||covers)){applied=deduction;mode=explicit?'sheet':'attendance';}
+    else if(explicit&&!basis){applied=deduction;mode='sheet';pending=true;warning=L('停工扣款已讀取，薪資基準待核','Shutdown amount read; salary basis pending','បានអានការកាត់ប្រាក់ តែត្រូវផ្ទៀងផ្ទាត់');}
+    else {pending=true;warning=L('薪資天數／停工是否已扣待核','Salary days / prior shutdown deduction unclear','ត្រូវផ្ទៀងផ្ទាត់ថ្ងៃប្រាក់ខែ');}
+  }else if(d.shutdownColumn&&!explicit&&expected===null){
+    pending=true;warning=L('停工扣款欄無有效金額','Shutdown column has no valid amount','គ្មានចំនួនទឹកប្រាក់ត្រឹមត្រូវ');
+  }
+  var plus=[d.salaryPay,d.meal,d.incentive,d.annualPay,d.travel,d.attBonus,d.nightShift,d.holiday,d.otTotal,d.goodWorking].map(function(v){return +v||0;});
+  var gross=plus.reduce(function(a,b){return a+b;},0), advance=+d.advance||0, other=Math.abs(+d.leave||0)+Math.abs(+d.absent||0), nssf=+d.nssf||0,tax=+d.tax||0;
+  var net=round(gross-applied-advance-other+nssf-Math.abs(tax));
+  d.recomputed=net;d.shutdownApplied=applied;d.shutdownMode=mode;d.shutdownExpected=expected;d.shutdownPending=!!pending;
+  d.shutdownDays=proof&&proof.status==='complete'?proof.days:null;d.shutdownDates=proof&&proof.dates||[];
+  var sub=gross-(+d.otTotal||0)-(+d.goodWorking||0)-applied, subtotalOk=d.totalNoOt==null||Math.abs(sub-d.totalNoOt)<=0.05||Math.abs(sub-other-d.totalNoOt)<=0.05||Math.abs(sub+applied-d.totalNoOt)<=0.05||Math.abs(sub+applied-other-d.totalNoOt)<=0.05;
+  d.verified=!pending&&d.grandTotal!=null&&Math.abs(net-d.grandTotal)<=0.05&&subtotalOk;
+  var parts=[f(d.salaryPay)];
+  [[d.meal,L('餐','meal','អាហារ')],[d.incentive,L('獎勵金','incentive','លើកទឹកចិត្ត')],[d.annualPay,L('年假','AL','ឈប់')+(d.annualDays?' '+f(d.annualDays)+'d':'')],[d.travel,L('交通','travel','ធ្វើដំណើរ')],[d.attBonus,L('全勤','attend.','វត្តមាន')],[d.otTotal,'OT'],[d.nightShift,L('夜班','night','យប់')],[d.holiday,L('假日','holiday','បុណ្យ')],[d.goodWorking,L('獎金','good working','ប្រាក់រង្វាន់')]].forEach(function(x){if(x[0])parts.push(f(x[0])+' '+x[1]);});
+  var calc=parts.join(' + ')+' = '+f(gross);
+  if(applied)calc+=' − '+f(applied)+' '+L('停工50%','shutdown 50%','ផ្អាក 50%');
+  else if(mode==='included')calc+=' · '+L('薪資已含停工扣款','shutdown already included','បានកាត់ប្រាក់រួច')+' $'+f(deduction);
+  if(advance)calc+=' − '+f(advance)+' '+L('預支','advance','បុរេប្រទាន');
+  if(nssf)calc+=(nssf<0?' − ':' + ')+f(Math.abs(nssf))+' NSSF';
+  if(tax)calc+=' − '+f(Math.abs(tax))+' '+L('稅','tax','ពន្ធ');
+  if(other)calc+=' − '+f(other)+' '+L('缺勤','absent','អវត្តមាន');
+  calc+=' = '+f(net)+(d.verified?' ✔':d.grandTotal!=null&&Math.abs(net-d.grandTotal)>0.05?' ≠ '+f(d.grandTotal):'');
+  if(proof&&proof.status==='complete')calc+=' · '+L('停工','shutdown','ផ្អាក')+' '+f(proof.days)+'d'+(d.shutdownDates.length?' ['+d.shutdownDates.join(', ')+']':'');
+  if(warning)calc+=' · ⚠ '+warning;
+  if(d.workDays!=null&&d.stdDays!=null)calc+=' · '+f(d.workDays)+'/'+f(d.stdDays)+'d';
+  if(d.avgSalary!=null)calc+=' · '+L('平均','avg','មធ្យម')+' '+f(d.avgSalary);
+  d.calc=calc;return d;
 }
 
 function isSettlementWorkbook(wb){
@@ -256,5 +304,5 @@ function toMatSalary(s,o){
     calc:s.calc||'', verified:!!s.verified, detail:d, remarks:s.remarks||'', srcSheet:s.srcSheet||'',
     sourceFile:o.sourceFile||s.sourceFile||'', importedAt:o.importedAt||'', source:o.source||'settlement', updatedAt:o.importedAt||'' };
 }
-g.HRASettleParse={version:'1.0',toMatSalary:toMatSalary,isSettlementWorkbook:isSettlementWorkbook,parseWorkbook:parseWorkbook,parseSummary:function(rows,sn,lang){LANG=lang||'zh';return parseSettleSheet(rows,sn);},parseDetail:function(rows,sn,lang){LANG=lang||'zh';return parseSettleDetailSheet(rows,sn);}};
+g.HRASettleParse={version:'1.1',recalculateDetail:recalculateDetail,toMatSalary:toMatSalary,isSettlementWorkbook:isSettlementWorkbook,parseWorkbook:parseWorkbook,parseSummary:function(rows,sn,lang){LANG=lang||'zh';return parseSettleSheet(rows,sn);},parseDetail:function(rows,sn,lang){LANG=lang||'zh';return parseSettleDetailSheet(rows,sn);}};
 })(typeof window!=='undefined'?window:this);
