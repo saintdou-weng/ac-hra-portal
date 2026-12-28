@@ -177,7 +177,11 @@ function parseSettleDetailSheet(rows,sheetName){
         cOtTot=cIdx(hdr,/total\s*work\s*overtime/), cGood=cIdx(hdr,/good\s*working/), cNoOt=cIdx(hdr,/total\s*without\s*ot/),
         cNssf=cIdx(hdr,/បង់វិភាគទាន|nssf|ប ស ស/), cTax=cIdx(hdr,/salary\s*tax/), cLeave=cIdx(hdr,/take\s*leave/), cAbs=cIdx(hdr,/absent/);
     // A named monetary deduction only; "shutdown day/hour/rate" is not money.
-    var shutdownCols=[];hdr.forEach(function(h,j){if(/shutdown|shut\s*down|suspension|suspend|停工|ផ្អាកការងារ/.test(h)&&!/(?:day|hour|duration|rate|天|日數|時數|比率)/.test(h))shutdownCols.push(j);});var cShutdown=shutdownCols.length===1?shutdownCols[0]:-1;
+    var shutdownCols=[];hdr.forEach(function(h,j){if(/shutdown|shut\s*down|suspension|suspend|停工|ផ្អាកការងារ/.test(h)&&!/(?:day|hour|duration|rate|天|日數|時數|比率)/.test(h))shutdownCols.push(j);});// Historical HR template: 0.5 is an explicit two-row deduction, not an incentive.
+    // Recognise only the exact contextual layout between absence and travel.
+    var legacyShutdownCol=cAbs>=0&&cTravel===cAbs+2&&hdr[cAbs+1]==='0.5'?cAbs+1:-1;
+    if(legacyShutdownCol>=0&&shutdownCols.indexOf(legacyShutdownCol)<0)shutdownCols.push(legacyShutdownCol);
+    var cShutdown=shutdownCols.length===1?shutdownCols[0]:-1;
     if(cId<0||cPay<0)continue;
     var r1=rows[i+2]||[], r2=rows[i+3]||[], jr=rows[i+1]||[];
     var empId=empIdOf(r1[cId]); if(!empId){ r1=rows[i+1]||[]; r2=rows[i+2]||[]; jr=[]; empId=empIdOf(r1[cId]); if(!empId)continue; }
@@ -188,7 +192,7 @@ function parseSettleDetailSheet(rows,sheetName){
       annualBalance:num(r1[cAnnDay]), annualUsed:cAnnDay>=0?num(r1[cAnnDay+1]):null, annualDays:num(r2[cAnnDay]), annualPay:num(r2[cAnnPay]),
       advance:num(r2[cAdv]), travel:num(r2[cTravel]), attBonus:num(r2[cAtt]), nightShift:num(r2[cNight]), holiday:num(r2[cHoli]),
       otTotal:num(r2[cOtTot]), goodWorking:num(r2[cGood]), totalNoOt:num(r2[cNoOt]), nssf:num(r2[cNssf]), tax:num(r2[cTax]),
-      leave:num(r2[cLeave]), absent:num(r2[cAbs]), shutdownSheet:cShutdown>=0?moneyOrNull(r2[cShutdown]):null, shutdownColumn:cShutdown>=0?hdr[cShutdown]:'', shutdownAmbiguous:shutdownCols.length>1, grandTotal:num(r2[cGrand]), avgSalary:null, tenure:'', probation:'' };
+      leave:num(r2[cLeave]), absent:num(r2[cAbs]), shutdownSheet:cShutdown>=0?moneyOrNull(r2[cShutdown]):null, shutdownColumn:cShutdown>=0?hdr[cShutdown]:'', shutdownLegacy:cShutdown>=0&&cShutdown===legacyShutdownCol, shutdownSheetDays:cShutdown>=0&&cShutdown===legacyShutdownCol?moneyOrNull(r1[cShutdown]):null, shutdownAmbiguous:shutdownCols.length>1, grandTotal:num(r2[cGrand]), avgSalary:null, tenure:'', probation:'' };
     /* 右側延伸欄：年資文字、試用結果 */
     r2.forEach(function(v){ var s=cs(v); if(/\d+\s*years?\s*\d+\s*months?\s*\d+\s*days?/i.test(s))d.tenure=s; else if(/^(pass|fail)/i.test(s))d.probation=s; });
     /* 下方「Average =」 */
@@ -216,16 +220,30 @@ function recalculateDetail(input,lang,proof){
   var explicit=d.shutdownSheet!==null&&d.shutdownSheet!==undefined&&isFinite(+d.shutdownSheet),
       sheet=explicit?Math.abs(+d.shutdownSheet):null, expected=null, applied=0, warning='', mode='none';
   var pending=proof&&proof.status!=='complete';
-  if(proof&&proof.status==='complete'&&isFinite(+proof.days)&&proof.days>=0&&+d.basic>0)expected=round(+d.basic/26*0.5*proof.days);
+  if(d.shutdownLegacy&&!proof)pending=true;
+  if(proof&&proof.status==='complete'&&isFinite(+proof.days)&&proof.days>=0&&+d.basic>0)expected=+d.basic/26*0.5*proof.days;
   else if(proof&&proof.status==='complete'&&proof.days===0)expected=0;
-  if(pending)warning=L('停工／出勤待確認','Shutdown/attendance pending','រង់ចាំផ្ទៀងផ្ទាត់ការផ្អាកការងារ')+(proof.reason?' ('+proof.reason+')':'');
+  if(pending)warning=L('停工／出勤待確認','Shutdown/attendance pending','រង់ចាំផ្ទៀងផ្ទាត់ការផ្អាកការងារ')+(proof&&proof.reason?' ('+proof.reason+')':'');
   if(proof&&expected===null&&!pending){pending=true;warning=L('停工薪資基準不足','Shutdown salary basis missing','ខ្វះមូលដ្ឋានប្រាក់ខែ');}
   var deduction=explicit?sheet:(expected===null?0:expected);
   if(d.shutdownAmbiguous){pending=true;warning=L('多個停工金額欄，需核對原表','Multiple shutdown amount columns; review source','ត្រូវផ្ទៀងផ្ទាត់តារាង');deduction=0;}
   if(explicit&&expected!==null&&Math.abs(sheet-expected)>0.05){
     pending=true;warning=L('停工扣款與出勤不符','Shutdown deduction differs from attendance','ការកាត់ប្រាក់មិនត្រូវនឹងវត្តមាន')+' $'+f(sheet)+' / $'+f(expected);
   }
-  if(deduction>0){
+  var plus=[d.salaryPay,d.meal,d.incentive,d.annualPay,d.travel,d.attBonus,d.nightShift,d.holiday,d.otTotal,d.goodWorking].map(function(v){return +v||0;});
+  var gross=plus.reduce(function(a,b){return a+b;},0), advance=+d.advance||0, other=Math.abs(+d.leave||0)+Math.abs(+d.absent||0), nssf=+d.nssf||0,tax=+d.tax||0;
+  if(d.shutdownLegacy&&!d.shutdownAmbiguous){
+    var days=d.shutdownSheetDays, valid=explicit&&+d.shutdownSheet<=0&&days!=null&&isFinite(+days)&&+days>=0&&+d.basic>0&&Math.abs(sheet-(+d.basic/26*0.5*days))<=0.05;
+    // The two-row HR layout records an independent signed deduction included in
+    // Total without OT. Require this second arithmetic check before applying it.
+    // Do not derive the deduction from the net amount or displayed work days.
+    var preSub=gross-(+d.otTotal||0)-(+d.goodWorking||0);
+    var subWith=valid&&d.totalNoOt!=null&&(Math.abs(preSub-sheet-d.totalNoOt)<=0.05||Math.abs(preSub-other-sheet-d.totalNoOt)<=0.05);
+    var subWithout=d.totalNoOt!=null&&(Math.abs(preSub-d.totalNoOt)<=0.05||Math.abs(preSub-other-d.totalNoOt)<=0.05);
+    if(valid&&subWith&&(sheet<=0.005||!subWithout)){applied=sheet;mode='sheet';}
+    else {pending=true;warning=L('0.5 停工欄與小計未能驗證','0.5 shutdown field/subtotal not validated','ត្រូវផ្ទៀងផ្ទាត់ការកាត់ប្រាក់ 0.5');}
+    if(valid&&proof&&proof.status==='complete'&&Math.abs(+days-+proof.days)>0.001){pending=true;warning=L('停工天數與出勤不符','Shutdown days differ from attendance','ថ្ងៃផ្អាកមិនត្រូវនឹងវត្តមាន');}
+  }else if(deduction>0){
     var daily=+d.basic/26, full=+d.workDays*daily,
         basis=+d.basic>0&&d.workDays!==null&&d.workDays!==undefined&&isFinite(full)&&+d.workDays>0,
         covers=proof&&proof.status==='complete'&&d.stdDays!=null&&Math.abs(+d.stdDays-(+d.workDays))<0.01,
@@ -239,13 +257,12 @@ function recalculateDetail(input,lang,proof){
   }else if(d.shutdownColumn&&!explicit&&expected===null){
     pending=true;warning=L('停工扣款欄無有效金額','Shutdown column has no valid amount','គ្មានចំនួនទឹកប្រាក់ត្រឹមត្រូវ');
   }
-  var plus=[d.salaryPay,d.meal,d.incentive,d.annualPay,d.travel,d.attBonus,d.nightShift,d.holiday,d.otTotal,d.goodWorking].map(function(v){return +v||0;});
-  var gross=plus.reduce(function(a,b){return a+b;},0), advance=+d.advance||0, other=Math.abs(+d.leave||0)+Math.abs(+d.absent||0), nssf=+d.nssf||0,tax=+d.tax||0;
   var net=round(gross-applied-advance-other+nssf-Math.abs(tax));
   d.recomputed=net;d.shutdownApplied=applied;d.shutdownMode=mode;d.shutdownExpected=expected;d.shutdownPending=!!pending;
   d.shutdownDays=proof&&proof.status==='complete'?proof.days:null;d.shutdownDates=proof&&proof.dates||[];
   var sub=gross-(+d.otTotal||0)-(+d.goodWorking||0)-applied, subtotalOk=d.totalNoOt==null||Math.abs(sub-d.totalNoOt)<=0.05||Math.abs(sub-other-d.totalNoOt)<=0.05||Math.abs(sub+applied-d.totalNoOt)<=0.05||Math.abs(sub+applied-other-d.totalNoOt)<=0.05;
-  d.verified=!pending&&d.grandTotal!=null&&Math.abs(net-d.grandTotal)<=0.05&&subtotalOk;
+  d.amountReconciled=d.grandTotal!=null&&Math.abs(net-d.grandTotal)<=0.05&&subtotalOk;
+  d.verified=!pending&&d.amountReconciled;
   var parts=[f(d.salaryPay)];
   [[d.meal,L('餐','meal','អាហារ')],[d.incentive,L('獎勵金','incentive','លើកទឹកចិត្ត')],[d.annualPay,L('年假','AL','ឈប់')+(d.annualDays?' '+f(d.annualDays)+'d':'')],[d.travel,L('交通','travel','ធ្វើដំណើរ')],[d.attBonus,L('全勤','attend.','វត្តមាន')],[d.otTotal,'OT'],[d.nightShift,L('夜班','night','យប់')],[d.holiday,L('假日','holiday','បុណ្យ')],[d.goodWorking,L('獎金','good working','ប្រាក់រង្វាន់')]].forEach(function(x){if(x[0])parts.push(f(x[0])+' '+x[1]);});
   var calc=parts.join(' + ')+' = '+f(gross);
@@ -256,7 +273,9 @@ function recalculateDetail(input,lang,proof){
   if(tax)calc+=' − '+f(Math.abs(tax))+' '+L('稅','tax','ពន្ធ');
   if(other)calc+=' − '+f(other)+' '+L('缺勤','absent','អវត្តមាន');
   calc+=' = '+f(net)+(d.verified?' ✔':d.grandTotal!=null&&Math.abs(net-d.grandTotal)>0.05?' ≠ '+f(d.grandTotal):'');
-  if(proof&&proof.status==='complete')calc+=' · '+L('停工','shutdown','ផ្អាក')+' '+f(proof.days)+'d'+(d.shutdownDates.length?' ['+d.shutdownDates.join(', ')+']':'');
+  if(d.shutdownLegacy&&d.shutdownSheetDays!=null)calc+=' · '+L('人資停工','HR shutdown','ផ្អាក HR')+' '+f(d.shutdownSheetDays)+'d';
+  if(proof&&proof.status==='complete')calc+=' · '+L('出勤停工','attendance shutdown','ផ្អាកវត្តមាន')+' '+f(proof.days)+'d'+(d.shutdownDates.length?' ['+d.shutdownDates.join(', ')+']':'');
+  if(d.amountReconciled&&pending)calc+=' · '+L('金額吻合','Amount matches','ប្រាក់ត្រូវ');
   if(warning)calc+=' · ⚠ '+warning;
   if(d.workDays!=null&&d.stdDays!=null)calc+=' · '+f(d.workDays)+'/'+f(d.stdDays)+'d';
   if(d.avgSalary!=null)calc+=' · '+L('平均','avg','មធ្យម')+' '+f(d.avgSalary);
@@ -304,5 +323,5 @@ function toMatSalary(s,o){
     calc:s.calc||'', verified:!!s.verified, detail:d, remarks:s.remarks||'', srcSheet:s.srcSheet||'',
     sourceFile:o.sourceFile||s.sourceFile||'', importedAt:o.importedAt||'', source:o.source||'settlement', updatedAt:o.importedAt||'' };
 }
-g.HRASettleParse={version:'1.1',recalculateDetail:recalculateDetail,toMatSalary:toMatSalary,isSettlementWorkbook:isSettlementWorkbook,parseWorkbook:parseWorkbook,parseSummary:function(rows,sn,lang){LANG=lang||'zh';return parseSettleSheet(rows,sn);},parseDetail:function(rows,sn,lang){LANG=lang||'zh';return parseSettleDetailSheet(rows,sn);}};
+g.HRASettleParse={version:'1.2',recalculateDetail:recalculateDetail,toMatSalary:toMatSalary,isSettlementWorkbook:isSettlementWorkbook,parseWorkbook:parseWorkbook,parseSummary:function(rows,sn,lang){LANG=lang||'zh';return parseSettleSheet(rows,sn);},parseDetail:function(rows,sn,lang){LANG=lang||'zh';return parseSettleDetailSheet(rows,sn);}};
 })(typeof window!=='undefined'?window:this);

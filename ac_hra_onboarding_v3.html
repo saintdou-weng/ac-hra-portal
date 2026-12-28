@@ -73,7 +73,7 @@ tbody tr:hover{background:#f8fafc}
 </style>
 <script src="shared/hra-report.js?v=2" defer></script>
 <script src="shared/nssf-rules.js?v=1"></script>
-<script src="shared/settle-parse.js?v=20261228-shutdown1"></script>
+<script src="shared/settle-parse.js?v=20261228-shutdown2"></script>
 <script src="shared/settle-shutdown.js?v=20261228-shutdown1"></script>
 <script src="shared/hra-unsent.js?v=6"></script>
 <script src="shared/appr-precheck.js?v=2"></script>
@@ -2674,6 +2674,7 @@ function amtTone_(it){
   return 'y';
 }
 function amtWhy_(it,bi){
+  if(it.shutdownPending&&it.shutdownAmountReconciled&&Math.abs(+it.diff||0)<=AMT_TOL_OK)return BL('金額吻合；停工出勤待確認','Amount matches; shutdown attendance pending','ប្រាក់ត្រូវ; រង់ចាំផ្ទៀងផ្ទាត់វត្តមាន',bi);
   if(it.shutdownPending)return BL('停工／出勤待確認，不能視為核對正確','Shutdown/attendance pending — not verified','រង់ចាំផ្ទៀងផ្ទាត់ការផ្អាកការងារ',bi)+(typeof it.diff==='number'&&Math.abs(it.diff)>AMT_TOL_OK?' · '+BL('差','diff','ខុស',bi)+' $'+fmt(Math.abs(it.diff)):'');
   if(typeof it.diff==='number'&&Math.abs(it.diff)>AMT_TOL_OK){
     var who=it.diffSrc==='summary'?BL('總表','Summary','តារាងសរុប',bi):BL('重算','Recalc','គណនាឡើងវិញ',bi);
@@ -2800,7 +2801,7 @@ function buildApprovalItems(p,scope){
               ?(' · '+L('結算 ','Settled ')+String(r.settleDate).slice(0,10)):'')),
       reason:r.reason||r.reasonCat||'', reasonCategory:r.reasonCat||'', amount:+r.amount||0,
       /* v73: 結算金額逐筆重算結果，群組卡片據此寫「金額已核算正確」 */
-      verified:(+r.amount>0)?audit.verified:undefined, calc:audit.calc, shutdownPending:audit.pending, shutdownDays:sdAudit?sdAudit.shutdownDays:null, shutdownExpected:sdAudit?sdAudit.shutdownExpected:null, shutdownApplied:sdAudit?sdAudit.shutdownApplied:null, shutdownDates:sdAudit?sdAudit.shutdownDates:[],
+      verified:(+r.amount>0)?audit.verified:undefined, calc:audit.calc, shutdownPending:audit.pending, shutdownAmountReconciled:!!(sdAudit&&sdAudit.amountReconciled), shutdownSheetDays:sdAudit?sdAudit.shutdownSheetDays:null, shutdownDays:sdAudit?sdAudit.shutdownDays:null, shutdownExpected:sdAudit?sdAudit.shutdownExpected:null, shutdownApplied:sdAudit?sdAudit.shutdownApplied:null, shutdownDates:sdAudit?sdAudit.shutdownDates:[],
       decision:x.d||'',note:x.note||''});
     /* 2026-11-12 Paul：金額核對三色——把「表上金額／重算金額／差多少」帶出來，摘要才能標綠黃紅 */
     (function(it,sd){ if(!sd||sd.grandTotal===null||sd.grandTotal===undefined||!isFinite(+sd.recomputed))return;

@@ -71,3 +71,30 @@ test('parser imports named shutdown monetary column between meal and annual, not
  const d=S.parseDetail(rows,'Dec','en')['1001'];
  assert.equal(d.shutdownSheet,-25);assert.equal(d.incentive,null);assert.equal(d.shutdownApplied,25);assert.equal(d.recomputed,72);
 });
+test('legacy 0.5 column: paired days/signed amount and independent subtotal, allowances and leave-adjusted days supported',()=>{
+ const hdr=['ID','Name','Gender','Basic','Working Day','Salary Pay','Meal','Annual Day','Annual Pay','Advance','Take leave','Absent without reason',0.5,'Travelling Allowance','Attendance','Total without OT','NSSF','Grand Total'];
+ const rows=[hdr,['2026-01-01'],['1001','Test','F',260,17,null,null,1,null,null,0,0,6],['','Test','','',16,172,2,0,3,100,0,0,-30,5,10,162,-3,59]];
+ const d=S.parseDetail(rows,'Dec','en')['1001'];
+ assert.equal(d.shutdownLegacy,true); assert.equal(d.shutdownSheetDays,6); assert.equal(d.shutdownSheet,-30); assert.equal(d.shutdownApplied,30); assert.equal(d.recomputed,59);assert.equal(d.amountReconciled,true);
+ assert.equal(d.shutdownPending,true);assert.equal(d.verified,false);
+ assert.equal(S.recalculateDetail({...d},'en',complete(6)).verified,true);
+ assert.equal(S.recalculateDetail({...d},'en',complete(5)).verified,false);
+});
+test('legacy 0.5 requires signed deduction, consistent days and distinct subtotal; no double deduction',()=>{
+ const b={...base(),shutdownLegacy:true,shutdownColumn:'0.5',shutdownSheetDays:5,shutdownSheet:-25};
+ for(const x of [{shutdownSheet:25},{shutdownSheetDays:4},{totalNoOt:200},{totalNoOt:null},{shutdownSheetDays:null},{salaryPay:155}]){
+  const d=S.recalculateDetail({...b,...x},'en',complete(5));
+  assert.equal(d.shutdownApplied,0);assert.equal(d.verified,false);
+ }
+});
+test('legacy 0.5 retains exact cents until final net rounding',()=>{
+ const b={...base(),basic:270,shutdownLegacy:true,shutdownColumn:'0.5',shutdownSheetDays:3,shutdownSheet:-270/26/2*3,grandTotal:81.42,totalNoOt:200-270/26/2*3};
+ const d=S.recalculateDetail(b,'en',complete(3));
+ assert.equal(d.shutdownApplied,270/26/2*3);assert.equal(d.recomputed,81.42);assert.equal(d.verified,true);
+});
+test('unrelated numeric 0.5 column not treated as a shutdown',()=>{
+ const hdr=['ID','Name','Basic','Working Day','Salary Pay','Meal',0.5,'Annual Day','Annual Pay','Advance','Take leave','Absent without reason','Travel','Attendance','Total without OT','NSSF','Grand Total'];
+ const rows=[hdr,[],['1001','Test',260,18],['','Test','',18,180,2,4,0,3,100,0,0,5,10,204,-3,101]];
+ const d=S.parseDetail(rows,'Dec','en')['1001'];
+ assert.equal(d.shutdownLegacy,false);assert.equal(d.incentive,4);assert.equal(d.shutdownApplied,0);assert.equal(d.verified,true);
+});
