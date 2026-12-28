@@ -10,8 +10,8 @@
 <link rel="preload" as="script" href="shared/hra-smart-sync.js?v=49">
 <link rel="preload" as="script" href="shared/telegram-evidence.js?v=45">
 <link rel="preload" as="script" href="shared/hra-auto-sync.js?v=49">
-<link rel="preload" as="script" href="shared/certificate-model.js?v=80">
-<link rel="preload" as="script" href="shared/certificate-workflow.js?v=87">
+<link rel="preload" as="script" href="shared/certificate-model.js?v=81">
+<link rel="preload" as="script" href="shared/certificate-workflow.js?v=88">
 <link rel="preload" as="script" href="shared/hra-attachments.js?v=45">
 <link rel="preload" as="script" href="shared/certificate-evidence.js?v=81">
 <link rel="preload" as="script" href="shared/xlsx.full.min.js?v=0.18.5">
@@ -19,8 +19,8 @@
 <script type="text/x-ac-after-storage" src="shared/hra-smart-sync.js?v=49"></script>
 <script type="text/x-ac-after-storage" src="shared/telegram-evidence.js?v=45"></script>
 <script type="text/x-ac-after-storage" src="shared/hra-auto-sync.js?v=49"></script>
-<script type="text/x-ac-after-storage" src="shared/certificate-model.js?v=80"></script>
-<script type="text/x-ac-after-storage" src="shared/certificate-workflow.js?v=87"></script>
+<script type="text/x-ac-after-storage" src="shared/certificate-model.js?v=81"></script>
+<script type="text/x-ac-after-storage" src="shared/certificate-workflow.js?v=88"></script>
 <script type="text/x-ac-after-storage" src="shared/hra-attachments.js?v=45"></script>
 <script type="text/x-ac-after-storage" src="shared/certificate-evidence.js?v=81"></script>
 <script src="shared/card-viewer.js?v=3"></script>
@@ -821,6 +821,7 @@ function renderAnalysis(){
 function certCL(z,e){return LANG==='en'?e:z}
 function certRec(e){return e.kind==='certificate'?certificatesForMonth(e.snapshotMonth).find(x=>x.id===e.recordId):peopleForMonth(e.snapshotMonth).find(x=>x.id===e.recordId)}
 function certPhotos(r){if(!r)return [];return (CertificateEvidence.evidence(r)||[]).map(a=>({url:a.previewUrl||a.url||a.downloadUrl||a.src||'',img:/^image\//i.test(a.mimeType||'')}))}
+function cvEventStatusText(e){return e.completed?tr('statusComplete'):(certificateEventLabel(e,LANG)+' · '+certDaysTxt(e.days));}
 function certDaysTxt(d){return d<0?tr('daysOverdue',{n:Math.abs(d)}):d===0?tr('today'):tr('daysLeft',{n:d})}
 function certToneOf(st){return st==='expired'?'red':st==='due'?'amber':st==='complete'?'green':'blue'}
 function certPill(st,txt){return `<span class="hc-pill ${certToneOf(st)}">${esc(txt)}</span>`}
@@ -874,14 +875,14 @@ function cvOpenCompanyCycle(id){
 }
 
 function certRecFields(r,kind){if(!r)return [];if(kind==='person')return [[tr('employeeId'),esc(r.employeeId||'—')],[tr('department'),esc(r.department||'—')],[tr('name'),esc([r.nickname,r.nameEn,r.nameKh].filter(Boolean).join(' / ')||'—'),1],[tr('passport'),esc(r.passport||'—')],[tr('status'),badge(r.status||'active')],...[...cvDocTypes].map(type=>[typeLabel(type),cvDocBlock(r,type),1])];
-  return [[tr('category'),esc(r.category||'—')],[tr('department'),r.department&&r.department!==r.category?esc(r.department):''],[tr('startDate'),fmtDate(r.startDate)],[tr('expiryDate'),fmtDate(r.expiryDate)],[tr('renewalDate'),fmtDate(r.renewalDate)],[tr('cost'),esc(cvFeeDisplay(r))],[certCL('聯絡','Contact'),esc(r.contact||'—')],[tr('status'),badge(HRACertificateModel.current(r)?(r.status||'active'):'not_in_latest')],[certCL('備註','Remark'),esc(r.remark||''),1],[cvCycleHistoryLabel(),cvCycleHistoryHTML(r,'certificate'),1]]}
+  return [[tr('category'),esc(r.category||'—')],[tr('department'),r.department&&r.department!==r.category?esc(r.department):''],[tr('startDate'),fmtDate(r.startDate)],[tr('expiryDate'),fmtDate(r.expiryDate)+' · '+(r.expiryDate?badge(r.expiryDate<certificateReferenceDate(certificateViewMonth())?'expired':'active',certificateL(LANG,r.expiryDate<certificateReferenceDate(certificateViewMonth())?'證書已過期':'證書仍有效',r.expiryDate<certificateReferenceDate(certificateViewMonth())?'Certificate expired':'Certificate valid')):badge('draft',certificateL(LANG,'效期未確認','Validity unverified')))], [tr('renewalDate'),fmtDate(r.renewalDate)],[tr('cost'),esc(cvFeeDisplay(r))],[certCL('聯絡','Contact'),esc(r.contact||'—')],[tr('status'),badge(HRACertificateModel.current(r)?(r.status||'active'):'not_in_latest')],[certCL('備註','Remark'),esc(r.remark||''),1],[cvCycleHistoryLabel(),cvCycleHistoryHTML(r,'certificate'),1]]}
 function certRecActions(r,kind){if(!r)return [];return kind==='person'?[[tr('edit'),x=>openPersonForm(r.id),'pri'],[certCL('📎 照片／附件','📎 Photos / files'),x=>CertificateEvidence.openGallery('person',r.id)]]:[[tr('edit'),x=>openCertForm(r.id),'pri'],[certCL('📎 照片／附件','📎 Photos / files'),x=>CertificateEvidence.openGallery('certificate',r.id)],[certCL('新增續辦申請','New renewal request'),x=>cvOpenApplication('certificate',r.id,'certificate')],[certCL('登記新一期證書','Register renewed certificate'),x=>cvOpenCompanyCycle(r.id)]]}
 function certEvCfg(id,group,empty){return{id,L:certCL,empty:tr(empty||'noEvents'),
   icon:e=>e.kind==='person'?'🛂':'📜',photos:e=>certPhotos(certRec(e)),
   title:e=>esc(e.name),sub:e=>esc(fmtDate(e.date)+' · '+(e.kind==='person'?typeLabel(e.type)+' · ':'')+(e.department||'')),
-  right:e=>{const st=eventState(e);return certPill(st,e.completed?tr('statusComplete'):certDaysTxt(e.days))},
+  right:e=>{const st=eventState(e);return certPill(st,cvEventStatusText(e))},
   tone:e=>certToneOf(eventState(e)),group,
-  fields:e=>{const r=certRec(e);return [[tr('date'),'<b>'+fmtDate(e.date)+'</b>'],[tr('type'),esc(typeLabel(e.type))],[tr('days'),certPill(eventState(e),e.completed?tr('statusComplete'):certDaysTxt(e.days))],[tr('source'),esc(e.source||'—')]].concat(certRecFields(r,e.kind))},
+  fields:e=>{const r=certRec(e);return [[tr('date'),'<b>'+fmtDate(e.date)+'</b>'],[tr('type'),esc(typeLabel(e.type))],[tr('days'),certPill(eventState(e),cvEventStatusText(e))],[tr('source'),esc(e.source||'—')]].concat(certRecFields(r,e.kind))},
   actions:e=>certRecActions(certRec(e),e.kind)}}
 function certCards(){
   if(!window.HRACards)return;const rem=Number(STATE.settings.reminderDays||45);
@@ -897,7 +898,7 @@ function certCards(){
   HRACards.list('certCards',cs,{id:'cert',L:certCL,empty:tr('noData'),icon:()=>'📜',photos:certPhotos,
     title:c=>esc(c.name||'—'),sub:c=>esc([(c.department||c.category||''),certCL('到期 ','Exp ')+fmtDate(c.expiryDate),
       c.status==='in_progress'?tr('in_progress'):'',c.renewalExpected?certCL('預計完成 ','Expected ')+c.renewalExpected:''].filter(Boolean).join(' · ')),
-    right:c=>{const e=certEvent(c);if(!e)return badge(c.status||'active');return certPill(eventState(e),e.completed?tr('statusComplete'):certDaysTxt(e.days))},
+    right:c=>{const e=certEvent(c);if(!e)return badge(c.status||'active');return certPill(eventState(e),cvEventStatusText(e))},
     tone:c=>{const e=certEvent(c);return e?certToneOf(eventState(e)):''},
     group:c=>({k:c.category||'-',label:'🏷 '+(c.category||tr('unknown'))}),
     fields:c=>certRecFields(c,'certificate'),actions:c=>certRecActions(c,'certificate')});
