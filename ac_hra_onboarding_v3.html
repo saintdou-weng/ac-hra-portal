@@ -73,7 +73,8 @@ tbody tr:hover{background:#f8fafc}
 </style>
 <script src="shared/hra-report.js?v=2" defer></script>
 <script src="shared/nssf-rules.js?v=1"></script>
-<script src="shared/settle-parse.js?v=3"></script>
+<script src="shared/settle-parse.js?v=20261228-shutdown2"></script>
+<script src="shared/settle-shutdown.js?v=20261228-shutdown1"></script>
 <script src="shared/hra-unsent.js?v=6"></script>
 <script src="shared/appr-precheck.js?v=2"></script>
 <script src="shared/join-pay.js?v=1"></script>
@@ -600,6 +601,25 @@ var PALETTE=['#0ea5e9','#10b981','#f59e0b','#ef4444','#8b5cf6','#ec4899','#14b8a
 
 /* ── STATE ───────────────────────────────────────────────── */
 var JOINS=[], RESIGNS=[], SETTLES=[], SETS={}, DEC={}, META={};
+// In-memory recheck only. Preserve the HR-imported records and prior decisions.
+var _obShutdownProofs=new Map(), _obShutdownPreview=0, _obShutdownBusy=false;
+function obResignAudit_(r){
+  if(!r.settleDetail||!window.HRASettleParse||!HRASettleParse.recalculateDetail)return {detail:null,calc:r.settleCalc||'',verified:false,pending:true};
+  var proof=window.HRASettleShutdown?_obShutdownProofs.get(HRASettleShutdown.key(r)):null;
+  proof=proof||{status:'pending',reason:'attendance not rechecked'};
+  var d=HRASettleParse.recalculateDetail(Object.assign({},r.settleDetail),LANG,proof);
+  var ok=d.verified&&d.grandTotal!=null&&Math.abs((+r.amount||0)-d.grandTotal)<=0.05;
+  var calc=d.calc;
+  if(d.grandTotal!=null&&Math.abs((+r.amount||0)-d.grandTotal)>0.05)
+    calc+=' · '+L('Summery 金額 ','Summary amount ')+fmt(r.amount)+' ≠ '+fmt(d.grandTotal);
+  if(window.HRANssf){var nw=HRANssf.settleCheck(d,String(r.settleDate||'').slice(0,7));if(nw)calc+=' · ⚠️ '+L(nw.zh,nw.en);}
+  return {detail:d,calc:calc,verified:ok,pending:d.shutdownPending};
+}
+async function obShutdownRead_(p,scope){
+  if(scope==='join'||!window.HRASettleShutdown)return new Map();
+  try{return await HRASettleShutdown.read(periodData(p).R||[]);}catch(e){return new Map();}
+}
+
 var LANG=(function(){try{return localStorage.getItem('ac_hra_lang')||'zh';}catch(e){return 'zh';}})(), TAB='ov', _charts={}, _apprRows=[], _apprSel={}, _tgMode='summary', _tgScope='both', _tgFrom='header';
 var K_TG_ACTOR='hra_operator_name';
 function tgActor(){var n=el('tg-actor');return String((n&&n.value)||'').trim();}
@@ -1314,55 +1334,8 @@ function parseSettleSheet(rows,sheetName){
      → 下方「The Salary … Average =」平均薪資。
    讀出來後逐筆重算，和 Grand Total 對得上才標 verified，核可卡片才能寫「金額已核算正確」。 */
 function parseSettleDetailSheet(rows,sheetName){
-  var out={}, n=rows.length;
-  function num(v){ return (v===null||v===undefined||v==='')?null:(isFinite(+v)?+v:N(v)); }
-  function H(row){ return hdrMap(row); }
-  for(var i=0;i<n;i++){
-    var hdr=H(rows[i]||[]);
-    var cGrand=cIdx(hdr,/grand\s*total/); if(cGrand<0)continue;
-    var cId=cIdx(hdr,/^id$/,/^id\b/), cName=cIdx(hdr,/នាម|name/), cSex=cIdx(hdr,/ភេទ|^sex$|gender/),
-        cBasic=cIdx(hdr,/ប្រាក់ប្រចាំខែ|basic/), cWd=cIdx(hdr,/working\s*day/), cPay=cIdx(hdr,/salary\s*pay/), cMeal=cIdx(hdr,/meal/),
-        cAnnDay=cIdx(hdr,/annual\s*day/), cAnnPay=cIdx(hdr,/annual\s*pay/), cAdv=cIdx(hdr,/ប្រាក់បុរេប្រទាន|advance/),
-        cTravel=cIdx(hdr,/travel/), cAtt=cIdx(hdr,/attend/), cNight=cIdx(hdr,/night\s*shift\s*work/), cHoli=cIdx(hdr,/holiday\s*work/),
-        cOtTot=cIdx(hdr,/total\s*work\s*overtime/), cGood=cIdx(hdr,/good\s*working/), cNoOt=cIdx(hdr,/total\s*without\s*ot/),
-        cNssf=cIdx(hdr,/បង់វិភាគទាន|nssf|ប ស ស/), cTax=cIdx(hdr,/salary\s*tax/), cLeave=cIdx(hdr,/take\s*leave/), cAbs=cIdx(hdr,/absent/);
-    if(cId<0||cPay<0)continue;
-    var r1=rows[i+2]||[], r2=rows[i+3]||[], jr=rows[i+1]||[];
-    var empId=empIdOf(r1[cId]); if(!empId){ r1=rows[i+1]||[]; r2=rows[i+2]||[]; jr=[]; empId=empIdOf(r1[cId]); if(!empId)continue; }
-    var joinDate=''; for(var c=0;c<Math.min(jr.length,8);c++){ var d=xdate(jr[c]); if(d){joinDate=d;break;} }
-    var sexRaw=cs(r1[cSex]).toLowerCase(), gender=/^(ស|s|f|female|ស្រី)/.test(sexRaw)?'F':(/^(ប|b|m|male|ប្រុស)/.test(sexRaw)?'M':'');
-    var d={ sheet:sheetName, joinDate:joinDate, nameKh:cs(r1[cName]), nameEn:cs(r2[cName]), gender:gender,
-      basic:num(r1[cBasic]), stdDays:num(r1[cWd]), workDays:num(r2[cWd]), salaryPay:num(r2[cPay]), meal:num(r2[cMeal]),
-      annualBalance:num(r1[cAnnDay]), annualUsed:cAnnDay>=0?num(r1[cAnnDay+1]):null, annualDays:num(r2[cAnnDay]), annualPay:num(r2[cAnnPay]),
-      advance:num(r2[cAdv]), travel:num(r2[cTravel]), attBonus:num(r2[cAtt]), nightShift:num(r2[cNight]), holiday:num(r2[cHoli]),
-      otTotal:num(r2[cOtTot]), goodWorking:num(r2[cGood]), totalNoOt:num(r2[cNoOt]), nssf:num(r2[cNssf]), tax:num(r2[cTax]),
-      leave:num(r2[cLeave]), absent:num(r2[cAbs]), grandTotal:num(r2[cGrand]), avgSalary:null, tenure:'', probation:'' };
-    /* 右側延伸欄：年資文字、試用結果 */
-    r2.forEach(function(v){ var s=cs(v); if(/\d+\s*years?\s*\d+\s*months?\s*\d+\s*days?/i.test(s))d.tenure=s; else if(/^(pass|fail)/i.test(s))d.probation=s; });
-    /* 下方「Average =」 */
-    for(var k=i+4;k<Math.min(n,i+24);k++){ var rk=rows[k]||[]; var hk=H(rk); if(cIdx(hk,/grand\s*total/)>=0)break; var ai=hk.indexOf('average'); if(ai>=0){ for(var c2=ai+1;c2<rk.length;c2++){ if(rk[c2]!==null&&rk[c2]!==''&&isFinite(+rk[c2])){d.avgSalary=+rk[c2];break;} } break; } }
-    /* 重算：薪資＋餐費＋年假＋交通＋全勤＋夜班＋假日＋OT＋good working ＝ 小計；小計 − 預支 ± NSSF − 稅 ＝ 應付
-       2026-10-28 Paul 決定 NSSF「照表上正負號」：表上是負數＝扣款，正數＝退還／加回（例：5807 的 +5.90）。
-       舊版一律當扣款，正數會算成 − 5.90 → 標成不符。 */
-    /* 2026-12-02 Paul：Meal fee 和 Annual day 之間的金額欄（例「ប្រាក់លើកទឹកចិត្ត」獎勵金 $12）也算收入，原本漏算被標不符 */
-    d.incentive=0;if(cMeal>=0&&cAnnDay>cMeal+1){for(var ci=cMeal+1;ci<cAnnDay;ci++){var iv=num(r2[ci]);if(iv)d.incentive+=iv;}}d.incentive=Math.round(d.incentive*100)/100||null;
-    var plus=[d.salaryPay,d.meal,d.incentive,d.annualPay,d.travel,d.attBonus,d.nightShift,d.holiday,d.otTotal,d.goodWorking].map(function(v){return +v||0;});
-    var gross=plus.reduce(function(a,b){return a+b;},0);
-    var ded=(+d.advance||0)+Math.abs(+d.leave||0)+Math.abs(+d.absent||0);
-    var nssf=+d.nssf||0, tax=+d.tax||0;
-    var net=gross-ded+nssf-Math.abs(tax);
-    d.recomputed=Math.round(net*100)/100;
-    d.verified=(d.grandTotal!==null&&Math.abs(d.recomputed-d.grandTotal)<=0.05)&&(d.totalNoOt===null||Math.abs((gross-(+d.otTotal||0)-(+d.goodWorking||0))-d.totalNoOt)<=0.05||Math.abs((gross-(+d.otTotal||0)-(+d.goodWorking||0)-Math.abs(+d.leave||0)-Math.abs(+d.absent||0))-d.totalNoOt)<=0.05);
-    var f=function(v){return (Math.round((+v||0)*100)/100).toString();};
-    var parts=[f(d.salaryPay)]; if(d.meal)parts.push(f(d.meal)+' '+L('餐','meal','អាហារ')); if(d.incentive)parts.push(f(d.incentive)+' '+L('獎勵金','incentive','លើកទឹកចិត្ត')); if(d.annualPay)parts.push(f(d.annualPay)+' '+L('年假','AL','ឈប់')+(d.annualDays?' '+f(d.annualDays)+'d':'')); if(d.travel)parts.push(f(d.travel)+' '+L('交通','travel','ធ្វើដំណើរ')); if(d.attBonus)parts.push(f(d.attBonus)+' '+L('全勤','attend.','វត្តមាន')); if(d.otTotal)parts.push(f(d.otTotal)+' OT'); if(d.nightShift)parts.push(f(d.nightShift)+' '+L('夜班','night','យប់')); if(d.holiday)parts.push(f(d.holiday)+' '+L('假日','holiday','បុណ្យ'));
-    var calc=parts.join(' + ')+' = '+f(gross); if(d.advance)calc+=' − '+f(d.advance)+' '+L('預支','advance','បុរេប្រទាន'); if(nssf)calc+=(nssf<0?' − ':' + ')+f(Math.abs(nssf))+' NSSF'; if(tax)calc+=' − '+f(Math.abs(tax))+' '+L('稅','tax','ពន្ធ'); if(d.leave||d.absent)calc+=' − '+f(Math.abs(+d.leave||0)+Math.abs(+d.absent||0))+' '+L('缺勤','absent','អវត្តមាន');
-    calc+=' = '+f(d.recomputed)+(d.verified?' ✔':' ≠ '+f(d.grandTotal));
-    if(d.workDays!==null&&d.stdDays!==null)calc+=' · '+f(d.workDays)+'/'+f(d.stdDays)+'d';
-    if(d.avgSalary!==null)calc+=' · '+L('平均','avg','មធ្យម')+' '+f(d.avgSalary);
-    d.calc=calc;
-    out[empId]=d;
-  }
-  return out;
+  // One parser/arithmetic source for onboarding and the shared settlement reader.
+  return HRASettleParse.parseDetail(rows,sheetName,LANG);
 }
 
 /* 欄索引 → Excel 欄名（給匯入報告看的） */
@@ -2154,7 +2127,7 @@ function renderResign(){
     if(!rows.length)h+='<tr><td colspan="15" class="text-center text-slate-400 py-6">'+L('此期間沒有離職記錄','No resign records in this period')+'</td></tr>';
     var exDone=exitDoneSet();
     rows.forEach(function(r){
-      var amt=r.hasSettlement?('<span title="'+esc(r.settleCalc||'')+'">💵 '+fmt(r.amount)+(r.settleVerified===true?' <span class="text-emerald-600" title="'+esc(r.settleCalc||'')+'">✔</span>':(r.settleCalc?' <span class="text-rose-600">❗</span>':''))+'</span>'):'<span class="text-slate-300">—</span>';
+      var alreadyApproved=DEC[r._k]&&DEC[r._k].d==='ok';var audit=alreadyApproved?{calc:r.settleCalc||'',verified:r.settleVerified===true,pending:false}:obResignAudit_(r); var amt=r.hasSettlement?('<span title="'+esc(audit.calc)+'">💵 '+fmt(r.amount)+(audit.verified?' <span class="text-emerald-600">✔</span>':audit.pending?' <span class="text-amber-600">⚠</span>':(audit.calc?' <span class="text-rose-600">❗</span>':''))+'</span>'):'<span class="text-slate-300">—</span>';
       var rea=r.reasonCat?('<span class="pill bg-slate-100 text-slate-600">'+esc(L(REASON_ZH[r.reasonCat]||r.reasonCat,r.reasonCat))+'</span> <span class="text-slate-400 text-[10px]">'+esc(r.reason||'')+'</span>')
                          :esc(r.reason||'—');
       h+='<tr><td class="jmono">'+esc(r.empId)+(r.source==='settlement'?' <span class="pill bg-amber-50 text-amber-700">S</span>':'')+'</td>'+
@@ -2701,6 +2674,8 @@ function amtTone_(it){
   return 'y';
 }
 function amtWhy_(it,bi){
+  if(it.shutdownPending&&it.shutdownAmountReconciled&&Math.abs(+it.diff||0)<=AMT_TOL_OK)return BL('金額吻合；停工出勤待確認','Amount matches; shutdown attendance pending','ប្រាក់ត្រូវ; រង់ចាំផ្ទៀងផ្ទាត់វត្តមាន',bi);
+  if(it.shutdownPending)return BL('停工／出勤待確認，不能視為核對正確','Shutdown/attendance pending — not verified','រង់ចាំផ្ទៀងផ្ទាត់ការផ្អាកការងារ',bi)+(typeof it.diff==='number'&&Math.abs(it.diff)>AMT_TOL_OK?' · '+BL('差','diff','ខុស',bi)+' $'+fmt(Math.abs(it.diff)):'');
   if(typeof it.diff==='number'&&Math.abs(it.diff)>AMT_TOL_OK){
     var who=it.diffSrc==='summary'?BL('總表','Summary','តារាងសរុប',bi):BL('重算','Recalc','គណនាឡើងវិញ',bi);
     return BL('明細表','Sheet','តារាង',bi)+' $'+fmt(it.sheetAmt)+' ≠ '+who+' $'+fmt(it.calcAmt)+' · '+BL('差','diff','ខុស',bi)+' '+(it.diff>0?'+':'−')+'$'+fmt(Math.abs(it.diff));
@@ -2774,7 +2749,11 @@ function _obBaseSummary(p,bi,scope){
   var st=apprStats(p,scope);
   t+='\n📝 '+esc(BL('核可','Approval','អនុម័ត',bi))+' ✔ '+st.ok+' · ✖ '+st.no+' · ⏳ '+st.pend+'\n';
   /* 金額核對三色（綠＝經計算核對正確／黃＝小差距／紅＝差距過大，列出差在哪） */
-  t+=amtVerifyBlock_(buildApprovalItems(p,scope),bi);
+  var audits=buildApprovalItems(p,scope);
+  t+=amtVerifyBlock_(audits,bi);
+  var shutdownRows=audits.filter(function(x){return x.kind==='resign'&&x.shutdownDays!==null&&x.shutdownDays>0;});
+  if(shutdownRows.length)t+='🛑 <b>'+esc(BL('停工半薪核對','Shutdown 50% check','ផ្អាកការងារ 50%',bi))+'</b> · '+shutdownRows.length+' '+esc(BL('人','people','នាក់',bi))+' · '+fmt(shutdownRows.reduce(function(v,x){return v+(+x.shutdownDays||0);},0))+'d · $'+fmt(shutdownRows.reduce(function(v,x){return v+(+x.shutdownExpected||0);},0))+'\n';
+
   var actor=tgActor();
   if(actor)t+='👤 <b>'+esc(actor)+'</b>\n';
   t+='<i>'+esc(nowStamp())+' · AC HRA Onboarding v3</i>';
@@ -2806,6 +2785,7 @@ function buildApprovalItems(p,scope){
   function apprKey(pfx,id,dt,rk){ var k=pfx+'|'+(id||'')+'|'+(String(dt||'').slice(0,10)); var n=rk&&DEC[rk]&&+DEC[rk].resub||0; return n?k+'#R'+n:k; } /* 2026-12-02 重送：key 加 #R次數 → GAS 視為新項目、開新核可單 */
   if(scope!=='join') d.R.forEach(function(r){
     var x=DEC[r._k]||{}, jr=JOINS.filter(function(j){return String(j.empId||'')===String(r.empId||'')&&(!r.resignDate||String(j.joinDate||'')<=String(r.resignDate||''));}).sort(function(a,b){return String(b.joinDate||'').localeCompare(String(a.joinDate||''));})[0]||{}, jd=r.joinDate||jr.joinDate||'';
+    var audit=obResignAudit_(r), sdAudit=audit.detail;
     items.push({key:apprKey('R',r.empId,r.resignDate,r._k),kind:'resign',id:r.empId,name:r.name,
       dept:r.dept||'', group:lineOf(r), position:r.position||'',
       gender:r.gender||'', age:saneAge(r.age)||'', days:+r.workingDays||0,
@@ -2821,13 +2801,13 @@ function buildApprovalItems(p,scope){
               ?(' · '+L('結算 ','Settled ')+String(r.settleDate).slice(0,10)):'')),
       reason:r.reason||r.reasonCat||'', reasonCategory:r.reasonCat||'', amount:+r.amount||0,
       /* v73: 結算金額逐筆重算結果，群組卡片據此寫「金額已核算正確」 */
-      verified:(+r.amount>0)?!!r.settleVerified:undefined, calc:r.settleCalc||'',
+      verified:(+r.amount>0)?audit.verified:undefined, calc:audit.calc, shutdownPending:audit.pending, shutdownAmountReconciled:!!(sdAudit&&sdAudit.amountReconciled), shutdownSheetDays:sdAudit?sdAudit.shutdownSheetDays:null, shutdownDays:sdAudit?sdAudit.shutdownDays:null, shutdownExpected:sdAudit?sdAudit.shutdownExpected:null, shutdownApplied:sdAudit?sdAudit.shutdownApplied:null, shutdownDates:sdAudit?sdAudit.shutdownDates:[],
       decision:x.d||'',note:x.note||''});
     /* 2026-11-12 Paul：金額核對三色——把「表上金額／重算金額／差多少」帶出來，摘要才能標綠黃紅 */
     (function(it,sd){ if(!sd||sd.grandTotal===null||sd.grandTotal===undefined||!isFinite(+sd.recomputed))return;
       var d1=(+sd.recomputed)-(+sd.grandTotal), d2=(+r.amount||0)-(+sd.grandTotal), useSum=Math.abs(d2)>Math.abs(d1);
       it.sheetAmt=+sd.grandTotal; it.calcAmt=useSum?(+r.amount||0):+sd.recomputed; it.diff=Math.round((useSum?d2:d1)*100)/100; it.diffSrc=useSum?'summary':'recalc';
-    })(items[items.length-1],r.settleDetail);
+    })(items[items.length-1],sdAudit);
   });
   if(scope!=='resign') d.J.forEach(function(r){
     var x=DEC[r._k]||{};
@@ -2845,6 +2825,18 @@ function buildApprovalItems(p,scope){
   return items;
 }
 function previewTg(){
+  var p=el('tg-period').value, scope=_tgScope, token=++_obShutdownPreview;
+  _obShutdownProofs=new Map();
+  previewTgReady_();
+  if(scope==='join')return;
+  obShutdownRead_(p,scope).then(function(m){
+    if(token!==_obShutdownPreview||el('tg-period').value!==p||_tgScope!==scope||_obShutdownBusy)return;
+    _obShutdownProofs=m;
+    previewTgReady_();
+    try{renderResign();}catch(e){}
+  });
+}
+function previewTgReady_(){
   var p=el('tg-period').value, bi=el('tg-bi').checked;
   var r=buildSummaryText(p,bi,_tgScope), pv=el('tg-preview'), btn=el('tg-send');
   if(r.err){
@@ -2885,7 +2877,20 @@ function previewTg(){
     .replace(/&amp;/g,'&').replace(/&lt;/g,'<').replace(/&gt;/g,'>').replace(/&quot;/g,'"')+extra;
   btn.disabled=false; syncTgSendBtn();
 }
-function confirmTg(){
+async function confirmTg(){
+  if(_obShutdownBusy)return;
+  var p=el('tg-period').value,scope=_tgScope,mode=_tgMode,btn=el('tg-send'),old=btn.innerHTML;
+  if(scope==='join'){confirmTgReady_();return;}
+  _obShutdownBusy=true;++_obShutdownPreview;btn.disabled=true;btn.textContent=L('核對停工及出勤…','Checking shutdown and attendance…');
+  try{_obShutdownProofs=await obShutdownRead_(p,scope);}
+  finally{_obShutdownBusy=false;btn.disabled=false;btn.innerHTML=old;}
+  if(el('tg-modal').classList.contains('hidden'))return;
+  if(p!==el('tg-period').value||scope!==_tgScope||mode!==_tgMode){previewTg();return;}
+  // A pending/mismatching audit is displayed, never changed into an approval.
+  // The original HR amount, existing decisions and pending batch keys remain intact.
+  confirmTgReady_();
+}
+function confirmTgReady_(){
   var btn=el('tg-send'), oldHtml=btn.innerHTML;
   var p=el('tg-period').value, bi=el('tg-bi').checked, scope=_tgScope;
   var payload;
