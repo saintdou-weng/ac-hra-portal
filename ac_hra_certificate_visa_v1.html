@@ -11,18 +11,18 @@
 <link rel="preload" as="script" href="shared/telegram-evidence.js?v=45">
 <link rel="preload" as="script" href="shared/hra-auto-sync.js?v=49">
 <link rel="preload" as="script" href="shared/certificate-model.js?v=79">
-<link rel="preload" as="script" href="shared/certificate-workflow.js?v=85">
+<link rel="preload" as="script" href="shared/certificate-workflow.js?v=86">
 <link rel="preload" as="script" href="shared/hra-attachments.js?v=45">
-<link rel="preload" as="script" href="shared/certificate-evidence.js?v=79">
+<link rel="preload" as="script" href="shared/certificate-evidence.js?v=80">
 <link rel="preload" as="script" href="shared/xlsx.full.min.js?v=0.18.5">
 <script type="text/x-ac-after-storage" src="shared/cloud-guard.js?v=2"></script>
 <script type="text/x-ac-after-storage" src="shared/hra-smart-sync.js?v=49"></script>
 <script type="text/x-ac-after-storage" src="shared/telegram-evidence.js?v=45"></script>
 <script type="text/x-ac-after-storage" src="shared/hra-auto-sync.js?v=49"></script>
 <script type="text/x-ac-after-storage" src="shared/certificate-model.js?v=79"></script>
-<script type="text/x-ac-after-storage" src="shared/certificate-workflow.js?v=85"></script>
+<script type="text/x-ac-after-storage" src="shared/certificate-workflow.js?v=86"></script>
 <script type="text/x-ac-after-storage" src="shared/hra-attachments.js?v=45"></script>
-<script type="text/x-ac-after-storage" src="shared/certificate-evidence.js?v=79"></script>
+<script type="text/x-ac-after-storage" src="shared/certificate-evidence.js?v=80"></script>
 <script src="shared/card-viewer.js?v=3"></script>
 <link rel="stylesheet" href="shared/certificate-evidence.css?v=76">
 <title>PSJ HRA Certificate &amp; Visa</title>
@@ -702,18 +702,35 @@ function itemName(kind,id){
   if(kind==='certificate'){const x=certificatesForMonth().find(a=>a.id===id);return x?x.name:id}
   const x=peopleForMonth().find(a=>a.id===id);return x?(x.nickname||x.nameEn||x.nameKh):id
 }
+/* Completion applies to the recorded renewal cycle, never to a separate expiry date. */
+function certificateRenewalDone(rec,date,month){
+  if(!rec||!date||date!==rec.renewalDate||(rec.expiryDate&&date>=rec.expiryDate))return false;
+  if(rec.completedForDate===date)return true;
+  if(rec.status!=='complete')return false;
+  /* Legacy rows from Excel Done and old online forms (which sometimes stored the expiry as completedForDate). */
+  if(rec.completedForDate&&rec.completedForDate!==rec.expiryDate)return false;
+  const reference=certificateReferenceDate(month);
+  if(rec.renewalCompleted&&rec.renewalCompleted>reference)return false;
+  return date<=reference;
+}
 function isEventCompleted(e){
   const rec=e.kind==='certificate'?certificatesForMonth(e.snapshotMonth).find(x=>x.id===e.recordId):peopleForMonth(e.snapshotMonth).find(x=>x.id===e.recordId);
   if(!rec)return false;
   if(['stopped','resigned','not_in_latest'].includes(rec.status))return true;
   const expiry=e.kind==='certificate'?rec.expiryDate:rec[e.type+'Expiry'];
+  if(e.kind==='certificate'&&certificateRenewalDone(rec,e.date,e.snapshotMonth))return true;
   if(expiry&&expiry<certificateReferenceDate(e.snapshotMonth))return false;
-  if(rec.completedForDate&&rec.completedForDate===e.date)return true;
+  if(rec.completedForDate&&rec.completedForDate===e.date&&!(e.kind==='certificate'&&e.date===rec.expiryDate&&certificateRenewalDone(rec,rec.renewalDate,e.snapshotMonth)))return true;
   return STATE.requests.some(r=>(!r.period||!e.snapshotMonth||r.period<=e.snapshotMonth)&&(r.items||[]).some(i=>i.id===e.recordId&&(!i.documentType||i.documentType===e.type)&&i.targetDate===e.date&&(i.approvalStatus==='approved'||r.status==='approved')&&(!i.documentRequest||i.documentRequest.expiryDate===(e.kind==='certificate'?rec.expiryDate:rec[e.type+'Expiry']))))
 }
 function allEvents(month=certificateViewMonth()){
   const out=[];
-  certificatesForMonth(month).filter(c=>HRACertificateModel.current(c)&&c.status!=='stopped').forEach(c=>{const d=certificateNextDate(c,month);if(d)out.push({id:`certificate:${c.id}:${d}`,kind:'certificate',recordId:c.id,type:'certificate',date:d,name:c.name||c.category,department:c.department||c.category||tr('unknown'),source:c.sourceFile||tr('sourceCertificate'),cost:c.costIsRate?0:num(c.cost),unitPrice:c.unitPrice,quantity:c.quantity,feeUnit:c.feeUnit,expiryDate:c.expiryDate,renewalDate:c.renewalDate})});
+  certificatesForMonth(month).filter(c=>HRACertificateModel.current(c)&&c.status!=='stopped').forEach(c=>{
+    const renewalDone=certificateRenewalDone(c,c.renewalDate,month);
+    // Keep the completed renewal in the timeline. Also track its independent expiry, without duplicating fees.
+    const dates=renewalDone?[c.renewalDate,c.expiryDate].filter(Boolean):[certificateNextDate(c,month)].filter(Boolean);
+    [...new Set(dates)].forEach(d=>out.push({id:`certificate:${c.id}:${d}`,kind:'certificate',recordId:c.id,type:'certificate',date:d,name:c.name||c.category,department:c.department||c.category||tr('unknown'),source:c.sourceFile||tr('sourceCertificate'),cost:(renewalDone&&d!==c.renewalDate)||c.costIsRate?0:num(c.cost),unitPrice:c.unitPrice,quantity:c.quantity,feeUnit:c.feeUnit,expiryDate:c.expiryDate,renewalDate:c.renewalDate}));
+  });
   peopleForMonth(month).filter(p=>p.status==='active'&&!p.notInLatest).forEach(p=>{
     [['passport','passportExpiry'],['visa','visaExpiry'],['workPermit','workPermitExpiry'],['residence','residenceExpiry']].forEach(([type,key])=>{if(p[key])out.push({id:`${type}:${p.id}:${p[key]}`,kind:'person',recordId:p.id,type,date:p[key],name:p.nickname||p.nameEn||p.nameKh,department:p.department||tr('unknown'),source:p.sourceFile||tr('sourceVisa'),cost:type==='visa'?num(p.visaExpense):type==='workPermit'?num(p.workPermitExpense):0})})
   });
@@ -825,12 +842,13 @@ function certCards(){
   HRACards.list('timelineCards',tl,certEvCfg('tl',PERIOD_MODE==='day'?null:e=>HRACards.periodGroup(PERIOD_MODE,e.date,certCL)));
   const q=norm(document.getElementById('certSearch').value),dep=mvals('certDept'),cst=mvals('certStat');
   const cs=certificatesForMonth().filter(c=>certificateInView(c)&&(!q||norm([c.category,c.name,c.contact,c.remark].join(' ')).includes(q))&&inSel(dep,c.department||c.category)&&inSel(cst,certStatusOf(c))).sort((a,b)=>String(a.category||'').localeCompare(String(b.category||''))||String(a.renewalDate||a.expiryDate||'9999').localeCompare(String(b.renewalDate||b.expiryDate||'9999')));
-  const due=c=>{const d=c.renewalDate||c.expiryDate;return d?dayDiff(d):Infinity};
+  const byCert=new Map();allEvents().filter(e=>e.kind==='certificate').forEach(e=>{if(!byCert.has(e.recordId))byCert.set(e.recordId,[]);byCert.get(e.recordId).push(e)});
+  const certEvent=c=>{const dates=byCert.get(c.id)||[];return dates.find(e=>!e.completed)||dates[0]};
   HRACards.list('certCards',cs,{id:'cert',L:certCL,empty:tr('noData'),icon:()=>'📜',photos:certPhotos,
     title:c=>esc(c.name||'—'),sub:c=>esc([(c.department||c.category||''),certCL('到期 ','Exp ')+fmtDate(c.expiryDate),
       c.status==='in_progress'?tr('in_progress'):'',c.renewalExpected?certCL('預計完成 ','Expected ')+c.renewalExpected:''].filter(Boolean).join(' · ')),
-    right:c=>{const d=due(c);return d===Infinity?certPill('active','—'):certPill(d<0?'expired':d<=Number(STATE.settings.reminderDays||45)?'due':'active',certDaysTxt(d))},
-    tone:c=>{const d=due(c);return d===Infinity?'':d<0?'red':d<=Number(STATE.settings.reminderDays||45)?'amber':'green'},
+    right:c=>{const e=certEvent(c);if(!e)return badge(c.status||'active');return certPill(eventState(e),e.completed?tr('statusComplete'):certDaysTxt(e.days))},
+    tone:c=>{const e=certEvent(c);return e?certToneOf(eventState(e)):''},
     group:c=>({k:c.category||'-',label:'🏷 '+(c.category||tr('unknown'))}),
     fields:c=>certRecFields(c,'certificate'),actions:c=>certRecActions(c,'certificate')});
   const pq=norm(document.getElementById('peopleSearch').value),pd=mvals('peopleDept'),pst=mvals('peopleStatus');
@@ -893,11 +911,12 @@ function parseCertificate(rows,file,sheet,ws){
     const row=rows[r];if(!row||row.every(v=>clean(v)===''))continue;
     const cat=clean(row[iCat]);if(cat)current=cat;
     const name=clean(row[iName])||cat;if(!name||(!current&&name===cat))continue;
-    const remark=clean(row[iRemark]);const expiry=isoDate(row[iExp]),renewal=isoDate(row[iRenew]);
+    const remark=clean(row[iRemark]);const expiry=isoDate(row[iExp]),renewal=isoDate(row[iRenew]);const status=sourceStatus(clean(row[iStatus])||remark);
     out.push({
       id:'',category:current||name,name,department:iDept>=0?clean(row[iDept]):current||'',...(iUnitPrice>=0&&iQuantity>=0&&(clean(row[iUnitPrice])!==''||clean(row[iQuantity])!=='')?cvFeeFields(row[iCost],row[iUnitPrice],row[iQuantity],row[iFeeUnit],row[iFeePeople]):{cost:certificateCost(row[iCost]).amount,costText:certificateCost(row[iCost]).text,costIsRate:certificateCost(row[iCost]).isRate}),
       startDate:isoDate(row[iStart]),expiryDate:expiry,renewalDate:renewal,remark,contact:clean(row[iContact]),
-      ...(clean(row[iStatus])||sourceStatus(remark)!=='active'?{status:sourceStatus(clean(row[iStatus])||remark)}:{}),
+      ...(clean(row[iStatus])||sourceStatus(remark)!=='active'?{status}:{}),
+      ...(status==='complete'&&renewal&&(!expiry||renewal<expiry)?{completedForDate:renewal}:{}),
       ...(iExpected>=0?{renewalExpected:isoDate(row[iExpected])}:{}),
       ...(iCompleted>=0?{renewalCompleted:isoDate(row[iCompleted])}:{}),
       ...(iProgress>=0?{renewalNote:clean(row[iProgress])}:{}),sourceRow:r+1,highlighted:certificateRowHighlighted(ws,r),
