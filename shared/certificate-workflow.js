@@ -77,7 +77,7 @@ function certificateParseFlatPeople(rows,file,sheet){
   return {file,sheet,year,rank,records};
 }
 function certificateReferenceDate(month){return month&&month!==HRACertificateModel.monthAt()?month+'-01':HRACertificateModel.monthAt()+'-'+String(new Date().getDate()).padStart(2,'0');}
-function certificateNextDate(c,month){if(c.expiryDate&&c.expiryDate<certificateReferenceDate(month))return c.expiryDate;return [c.renewalDate,c.expiryDate].filter(Boolean).sort()[0]||'';}
+function certificateNextDate(c,month){if(c.expiryDate&&c.expiryDate<certificateReferenceDate(month))return c.expiryDate;if(c.expiryDate&&typeof certificateRenewalDone==='function'&&certificateRenewalDone(c,c.renewalDate,month))return c.expiryDate;return [c.renewalDate,c.expiryDate].filter(Boolean).sort()[0]||'';}
 function certificateEventLabel(e,lang){
   if(e.kind==='certificate'&&e.renewalDate===e.date&&(!e.expiryDate||e.date<e.expiryDate))return certificateL(lang,e.days<0?'續期日已過':'續期提醒',e.days<0?'Renewal overdue':'Renewal reminder','រំលឹកការបន្តសុពលភាព');
   return certificateL(lang,e.days<0?'已過期':'到期提醒',e.days<0?'Expired':'Expiry reminder','រំលឹកថ្ងៃផុតកំណត់');
@@ -93,7 +93,7 @@ function certificatePeriodEvents(mode,anchor){
 function certificateHistoryEvents(){
   const months=new Set();
   [STATE,...(STATE.monthlySnapshots||[])].forEach(s=>{
-    (s.certificates||[]).forEach(c=>{const d=certificateNextDate(c);if(d)months.add(d.slice(0,7));});
+    (s.certificates||[]).forEach(c=>{const d=certificateNextDate(c);if(d)months.add(d.slice(0,7));if(typeof certificateRenewalDone==='function'&&certificateRenewalDone(c,c.renewalDate)){[c.renewalDate,c.expiryDate].filter(Boolean).forEach(v=>months.add(v.slice(0,7)));}});
     (s.people||[]).forEach(p=>['passportExpiry','visaExpiry','workPermitExpiry','residenceExpiry'].forEach(k=>{if(p[k])months.add(p[k].slice(0,7));}));
   });
   return [...months].sort().flatMap(m=>allEvents(m).filter(e=>e.date.slice(0,7)===m));
