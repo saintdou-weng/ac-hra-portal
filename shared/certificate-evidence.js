@@ -83,7 +83,7 @@ var CertificateEvidence=(function(){
         (prior?.status==='complete'&&prior.renewalCompleted)||todayISO()):'';
       if(renewalCompleted>todayISO())throw Error(L('完成日不可晚於今天。','Completion date cannot be in the future.'));
       await commit('certificate',s.id,month,{renewalCompleted,renewalExpected:val('certRenewalExpected'),renewalNote:val('certRenewalNote'),category:val('certCategory'),name:val('certName'),department:val('certDepartment'),status,contact:val('certContact'),completedForDate:val('certCompletedFor')||
-        (status==='complete'?(prior?.expiryDate||val('certExpiry')):''),startDate:val('certStart'),expiryDate:val('certExpiry'),renewalDate:val('certRenewal'),...cost,remark:val('certRemark'),evidence:files},'Certificate and attachments updated');
+        (status==='complete'?(prior?.renewalDate||val('certRenewal')||prior?.expiryDate||val('certExpiry')):''),startDate:val('certStart'),expiryDate:val('certExpiry'),renewalDate:val('certRenewal'),...cost,remark:val('certRemark'),evidence:files},'Certificate and attachments updated');
       dispose(s);delete sessions.cert;CERT_PENDING_FILES=[];saving=false;closeModal('certModal');renderAll();hideLoading();await confirmCloud();return true;
     }catch(e){toast('❌ '+L('未完成儲存，請重試：','Save incomplete; retry: ','រក្សាទុកមិនទាន់ចប់៖ ')+e.message,7000);return false;}finally{saving=false;hideLoading();renderSession('cert');}
   }
