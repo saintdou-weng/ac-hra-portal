@@ -51,7 +51,7 @@
       return Object.assign({},r,{evidence:copy(chosen.files)},chosen.revisionAt?{evidenceRevisionAt:chosen.revisionAt,evidenceEffectiveFrom:chosen.effectiveFrom||chosen.revisionAt.slice(0,7)}:{});
     });});return result;
   }
-  const fields=['category','name','department','cost','costText','costIsRate','unitPrice','quantity','feeUnit','feePeople','startDate','expiryDate','renewalDate','remark','contact','status','completedForDate','renewalExpected','renewalCompleted','renewalNote','sourceFile','sourceSheet','sourceYear','sourceRank','sourceRow','highlighted','source','certificateManaged'];
+  const fields=['category','name','department','cost','costText','costIsRate','unitPrice','quantity','feeUnit','feePeople','startDate','expiryDate','expiryVerification','renewalDate','remark','contact','status','completedForDate','renewalExpected','renewalCompleted','renewalNote','sourceFile','sourceSheet','sourceYear','sourceRank','sourceRow','highlighted','source','certificateManaged'];
   const personFields=['nameEn','nameKh','nickname','sex','dob','nationality','passport','passportExpiry','passportApplyDate','passportReceivedDate','workPermitExpiry','residenceExpiry','visaExpiry','joinDate','phone','visaApplyDate','visaReceivedDate','visaNumber','visaExpense','workPermitApplyDate','workPermitReceivedDate','workPermitNumber','workPermitExpense','residenceApplyDate','residenceReceivedDate','residenceNumber','residenceExpense','residenceCertificateApplyDate','residenceCertificateExpense','status','remark','sourceFile','sourceSheet','sourceYear','sourceRank','rosterManaged','source'];
   function hash(x){let h=2166136261;for(const c of JSON.stringify(x)){h^=c.codePointAt(0);h=Math.imul(h,16777619);}return (h>>>0).toString(16);}
   function selected(x,ks){const o={};ks.forEach(k=>{if(x[k]!==undefined)o[k]=x[k];});return o;}
@@ -128,6 +128,10 @@
           for(const k of ['cost','costText','costIsRate','unitPrice','quantity','feeUnit','feePeople'])c[k]=copy(x[k]??null);
         }else{c.unitPrice=null;c.quantity=null;c.feeUnit='';c.feePeople='';}
       }
+      // Preserve only a verified explicit date for the identical issuance; never infer from upload or another cycle.
+      const proof=x?.expiryVerification, sameIssue=proof&&proof.expiryDate===x.expiryDate&&proof.startDate&&proof.startDate===x.startDate&&c.startDate===x.startDate&&proof.evidenceId&&(x.evidence||[]).some(a=>String(a.id||a.fileId||a.url||a.downloadUrl||'')===String(proof.evidenceId));
+      if(c.expiryDate===''&&sameIssue){c.expiryDate=x.expiryDate;c.expiryVerification=copy(proof);}
+      else if(x&&((c.expiryDate!==undefined&&c.expiryDate!==x.expiryDate)||(c.startDate!==undefined&&c.startDate!==x.startDate)))c.expiryVerification=null;
       if(c.status===undefined)c.status=x?.status||'active';
       for(const k of ['completedForDate','renewalExpected','renewalCompleted','renewalNote']){
         if(c[k]===undefined&&x?.[k]!==undefined)c[k]=x[k];
