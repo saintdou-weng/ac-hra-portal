@@ -193,6 +193,18 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 <script src="shared/hra-report.js?v=2" defer></script>
 <script src="shared/hra-unsent.js?v=6"></script>
 <link rel="icon" type="image/svg+xml" href="psj-w-brand.svg?v=20261220.1">
+<style id="mp-kpi-detail-style">
+#kn-mask .mp-kpi-detail-row{display:block;margin:5px 0;border:1px solid rgba(128,128,128,.35);border-radius:9px;overflow:hidden;color:inherit}
+#kn-mask .mp-kpi-detail-row summary{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:44px;padding:9px 10px;cursor:pointer;list-style:none;color:inherit}
+#kn-mask .mp-kpi-detail-row summary::-webkit-details-marker{display:none}
+#kn-mask .mp-kpi-detail-row summary span{min-width:0;overflow-wrap:anywhere}
+#kn-mask .mp-kpi-detail-row summary small{display:block;font-size:12px;opacity:.85;margin-top:3px}
+#kn-mask .mp-kpi-detail-row summary>b{flex:none}
+#kn-mask .mp-kpi-detail-row summary>b::after{content:" ▸";font-weight:400}
+#kn-mask .mp-kpi-detail-row[open] summary>b::after{content:" ▾"}
+#kn-mask .mp-kpi-detail-extra{padding:9px 10px;border-top:1px solid rgba(128,128,128,.3);white-space:pre-line;overflow-wrap:anywhere;font-size:13px}
+#kn-mask .mp-kpi-detail-empty{padding:10px;line-height:1.5}
+</style>
 </head>
 <body>
 
@@ -2266,6 +2278,87 @@ function groupValuesFor(dim,states=[]){
 function kpiCard(label,value,sub='',tone=''){
   return `<div class="kpi ${tone}"><div class="kpi-label">${esc(label)}</div><div class="kpi-value">${value}</div>${sub?`<div class="kpi-sub">${esc(sub)}</div>`:''}</div>`;
 }
+
+/* KPI drill-downs use the exact same period and source records as metricsForState.
+   Never infer a KPI's source from the first nearby HTML table. */
+const MP_KPI_DETAIL={
+  overviewKpis:['required','actual','gap','applicants','joined','resigned','net'],
+  manpowerKpis:['required','actual','gap','actual','resigned'],
+  recruitKpis:['applicants','passed','failed','pending','joined'],
+  movementKpis:['joined','resigned','net','turnover']
+};
+function bindMpKpiDetail(id){
+  const box=el(id),keys=MP_KPI_DETAIL[id]||[];
+  if(box)Array.from(box.querySelectorAll(':scope > .kpi')).forEach((card,i)=>{if(keys[i])card.dataset.mpMetric=keys[i]});
+}
+function mpDetailRows(st,metric){
+  const m=metricsForState(st), rows=[];
+  const add=(title,when,where,detail,amount,group)=>rows.push({title:String(title||L('未填名稱','Name not supplied','មិនមានឈ្មោះ')),when:String(when||'—'),where:String(where||'—'),detail:String(detail||'—'),amount,group:String(group||where||'—')});
+  const org=r=>[r.dept,r.section&&r.section!==r.dept?r.section:'',r.position].filter(Boolean).join(' / ')||'—';
+  const candidates=candLive().filter(r=>inState(r.registerDate,st));
+  const daily=DB.daily.filter(r=>inState(r.date,st));
+  const joins=DB.joins.filter(r=>inState(r.joinDate,st));
+  const resigns=DB.resigns.filter(r=>inState(r.resignDate,st));
+  const person=(r,date,status,amount=1)=>add(r.name||r.employeeName||r.empId||r.id,date,org(r),[r.empId||r.id,status,r.phone,r.referral,r.noShowReason||r.reason||r.remark].filter(Boolean).join(' · '),amount,r.dept||r.section);
+  const dailyRows=(key,sign=1)=>daily.forEach(r=>{
+    const amount=key==='pending'?Math.max(0,n(r.applicants)-n(r.passed)-n(r.failed)):n(r[key]);
+    if(amount)add(L('每日統計（無逐人名單）','Daily total (no names supplied)','សរុបប្រចាំថ្ងៃ'),r.date,L('全廠','Factory','រោងចក្រ'),L('原表僅有合計，不能推定人名','Only aggregate data in source; names unavailable','មានតែទិន្នន័យសរុប'),sign*amount,L('全廠','Factory','រោងចក្រ'));
+  });
+  let source='';
+  if(['required','actual','gap'].includes(metric)){
+    let plans=latestPlanRows(plansForState(st,false));
+    if(!plans.length&&st.mode!=='all')plans=latestPlanRows(plansForState(st,true));
+    source=L('需求單與已連動入職紀錄','Manpower requests and linked join records','សំណើកម្លាំង និងកំណត់ត្រាចូល');
+    plans.forEach(r=>{
+      const p=planProgress(r),amount=metric==='required'?n(r.required):metric==='gap'?p.gap:p.filled;
+      if(metric==='actual'&&!amount)return;if(metric==='gap'&&!amount)return;
+      const people=(p.rows||[]).map(x=>[x.name||x.id,x.id&&x.name?x.id:'',x.date].filter(Boolean).join(' · '));
+      const unnamed=Math.max(0,n(p.filled)-people.length);
+      const detail=[L('需求','Required','ត្រូវការ')+' '+fmt(r.required),L('已完成','Filled','បានបំពេញ')+' '+fmt(p.filled),L('缺口','Gap','ចន្លោះ')+' '+fmt(p.gap),...people];
+      if(unnamed)detail.push(L('原始匯入／人工合計，未附逐人名單','Imported/manual total; no individual names supplied','សរុបដោយមិនមានឈ្មោះ')+' '+fmt(unnamed));
+      add(r.position||r.dept,r.period||r.snapshotDate,org(r),detail.join('\n'),amount,r.dept);
+    });
+  }else if(['applicants','passed','failed','pending'].includes(metric)){
+    source=candidates.length?L('招募逐人名單','Recruitment applicant records','បញ្ជីបេក្ខជន'):L('每日招募合計','Daily recruitment totals','សរុបជ្រើសរើសប្រចាំថ្ងៃ');
+    if(candidates.length){
+      const list=candidates.filter(r=>metric==='applicants'||(metric==='passed'&&(r.interviewResult==='pass'||r.joined))||(metric==='failed'&&['fail','no_show'].includes(r.interviewResult))||(metric==='pending'&&r.interviewResult==='pending'&&!r.joined));
+      list.forEach(r=>person(r,r.registerDate,recruitmentResultText(r,LANG)));
+    }else if(metric==='pending'){
+      // The KPI uses period totals, not sum of per-day positive differences.
+      if(m.pending)add(L('本期未確認合計（無逐人名單）','Period pending total (no names supplied)','សរុបរង់ចាំ'),pLabel(st),'—',L('應徵－錄取－未錄取','Applicants − passed − failed','បេក្ខជន − ជាប់ − ធ្លាក់'),m.pending);
+    }else dailyRows(metric);
+  }else{
+    source=L('共用入離職紀錄／每日統計','Shared join/resign records / daily totals','កំណត់ត្រាចូលចេញរួម');
+    if(metric==='joined'||metric==='net'){
+      if(joins.length)joins.forEach(r=>person(r,r.joinDate,L('入職','Joined','បានចូល')));
+      else dailyRows('joined');
+    }
+    if(['resigned','net','turnover'].includes(metric)){
+      const sign=metric==='net'?-1:1;
+      if(resigns.length)resigns.forEach(r=>person(r,r.resignDate,L('離職','Resigned','ចាកចេញ'),sign));
+      else if(daily.some(r=>n(r.resigned)!==0))dailyRows('resigned',sign);
+      else plansForState(st,false).forEach(r=>{const p=planProgress(r);if(p.resigned)add(r.position||r.dept,r.period,org(r),L('需求單原始離職合計','Resignation total in request','សរុបចាកចេញ'),sign*p.resigned,r.dept)});
+    }
+  }
+  return {m,rows,source};
+}
+window.acKeynoteCardEl=function(t){return t.closest&&t.closest('.kpi[data-mp-metric]')};
+window.acKeynoteCard=function(card){
+  const metric=card.dataset.mpMetric,id=card.parentElement.id,tab={overviewKpis:'dashboard',manpowerKpis:'manpower',recruitKpis:'recruit',movementKpis:'movement'}[id];
+  if(!metric||!tab)return null;
+  const st=NAV[tab],data=mpDetailRows(st,metric),rows=data.rows,label=card.querySelector('.kpi-label').textContent,val=card.querySelector('.kpi-value').textContent;
+  const rowCount=rows.length, total=rows.reduce((s,r)=>s+r.amount,0);
+  const summary='<div class="kn-n" style="margin:4px 0 12px;padding:14px"><div class="kn-nv" style="font-size:30px">'+esc(val)+'</div><div style="font-weight:700">'+esc(label+' · '+pLabel(st))+'</div><div style="font-size:13px;margin-top:6px">'+esc(data.source)+' · '+esc(L('明細','Details','លម្អិត'))+' '+fmt(rowCount)+'</div></div>';
+  const note=metric==='turnover'?'<p>'+esc(L('流動率＝離職人數 ÷ 平均人力','Turnover = resignations ÷ average manpower','អត្រាចលនា = ចាកចេញ ÷ មធ្យម'))+' ('+fmt(data.m.resigned)+' / '+fmt(data.m.avgActual)+')</p>':'';
+  let list=rows.map(r=>'<details class="mp-kpi-detail-row"'+(metric==='actual'?' open':'')+'><summary><span><strong>'+esc(r.title)+'</strong><small>'+esc(r.when+' · '+r.where)+'</small></span><b>'+esc(fmt(r.amount))+'</b></summary><div class="mp-kpi-detail-extra">'+esc(r.detail)+'</div></details>').join('');
+  if(!list)list='<p class="mp-kpi-detail-empty">'+esc(L('所選期間沒有這類明細。','No matching records in the selected period.','មិនមានកំណត់ត្រាសម្រាប់រយៈពេលនេះ'))+'</p>';
+  if(metric!=='turnover'&&Math.abs(total-n(data.m[metric]))>0.001)list='<p class="mp-kpi-detail-empty">'+esc(L('原始合計與可列明細有差異；不推定缺少的人員。','Source total differs from available details; missing persons are not inferred.','សរុបខុសពីលម្អិត'))+'</p>'+list;
+  const groups=new Map();rows.forEach(r=>{groups.set(r.group,(groups.get(r.group)||0)+r.amount)});
+  const sorted=Array.from(groups).sort((a,b)=>Math.abs(b[1])-Math.abs(a[1])), max=Math.max(1,...sorted.map(x=>Math.abs(x[1])));
+  const dist=sorted.map(([label,amount])=>'<div class="mp-kpi-detail-row" style="padding:10px"><div style="display:flex;justify-content:space-between;gap:8px"><strong>'+esc(label)+'</strong><b>'+esc(fmt(amount))+'</b></div><div class="bar" style="margin-top:6px"><span style="width:'+Math.round(Math.abs(amount)/max*100)+'%"></span></div></div>').join('')||'<p>'+esc(L('沒有可分組明細','No group details','មិនមានលម្អិត'))+'</p>';
+  return {title:label,icon:'📋',chips:[val],cap:pLabel(st),panes:[['mp-list',L('📋 明細','📋 Details','📋 លម្អិត'),summary+note+list],['mp-group',L('🏢 分布','🏢 Distribution','🏢 ការបែងចែក'),summary+note+dist]]};
+};
+
 function emptyRow(cols,msg){return `<tr><td colspan="${cols}"><div class="empty">${esc(msg)}</div></td></tr>`}
 function resultBadge(c){
   if(c.joined)return `<span class="badge ok">${L('已報到','Joined','បានចូល')}</span>`;
@@ -2342,6 +2435,7 @@ function renderOverview(){
     kpiCard(L('離職人數','Resigned','ចាកចេញ'),fmt(m.resigned),`${L('流動率','Turnover','អត្រាចលនា')} ${pct(m.turnover)}`,m.turnover>5?'warn':''),
     kpiCard(L('淨增減','Net change','បម្រែបម្រួលសុទ្ធ'),`${m.net>0?'+':''}${fmt(m.net)}`,L('入職－離職','Join − Resign','ចូល − ចាកចេញ'),m.net>=0?'ok':'danger')
   ].join('');
+  bindMpKpiDetail('overviewKpis');
 
   const latest=latestPlanRows(plansForState(st,true)),deptMap={};
   latest.forEach(r=>{
@@ -2428,6 +2522,7 @@ function renderManpower(){
     kpiCard(L('Recruitment 連動','Recruitment linked','ភ្ជាប់ Recruitment'),fmt(m.actual),L('自動計算，不在需求單填寫','Calculated automatically','គណនាដោយស្វ័យប្រវត្តិ'),'ok'),
     kpiCard(L('本期離職','Resigned','ចាកចេញ'),fmt(m.resigned),'',m.resigned?'warn':'')
   ].join('');
+  bindMpKpiDetail('manpowerKpis');
   renderManpowerPeriodList();
   const q=norm(el('mpSearch').value).toLowerCase(),dept=el('mpDept').value,pos=el('mpPosition').value,approval=el('mpApprovalFilter')?.value||'';
   let rows=plansForState(st,false);
@@ -2589,6 +2684,7 @@ function renderRecruit(){
     kpiCard(L('待確認','Pending','រង់ចាំ'),fmt(m.pending),'',m.pending?'warn':''),
     kpiCard(L('實際入職（共用）','Joined (shared)','បានចូល (រួម)'),fmt(m.joined),`${L('招募名單連動','Recruit linked','ភ្ជាប់បញ្ជីជ្រើស')} ${fmt(m.recruitJoined)} · ${m.applicants?pct(m.recruitJoined/m.applicants*100):'0.0%'}`,'ok')
   ].join('');
+  bindMpKpiDetail('recruitKpis');
   const q=norm(el('rcSearch').value).toLowerCase(),dept=el('rcDept').value,res=el('rcResult').value,gender=el('rcGender').value;
   const rows=candLive().filter(r=>inState(r.registerDate,st))
     .filter(r=>(!dept||deptMatches(r,dept))&&(!gender||r.gender===gender))
@@ -2623,6 +2719,7 @@ function renderMovement(){
     kpiCard(L('淨增減','Net change','សុទ្ធ'),`${m.net>0?'+':''}${fmt(m.net)}`,L('入職－離職','Join − Resign','ចូល − ចាកចេញ'),m.net>=0?'ok':'danger'),
     kpiCard(L('流動率','Turnover','អត្រាចលនា'),pct(m.turnover),`${L('平均人力','Avg manpower','មធ្យម')} ${fmt(m.avgActual)}`,m.turnover>5?'warn':'')
   ].join('');
+  bindMpKpiDetail('movementKpis');
   const q=norm(el('mvSearch').value).toLowerCase(),type=el('mvType').value,dept=el('mvDept').value,ob=onboardingData();
   let rows=[];
   if(type!=='resign')rows.push(...DB.joins.filter(r=>inState(r.joinDate,st)).map(r=>({...r,_viewKind:'join',_date:r.joinDate})));
