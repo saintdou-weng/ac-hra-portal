@@ -929,8 +929,21 @@ const LUNAR_FESTIVALS={
   '12-30':'除夕','12-29':'除夕'
 };
 
+function lunarByIntl(ds){
+  try{
+    const F=lunarByIntl.f=lunarByIntl.f||new Intl.DateTimeFormat('en-u-ca-chinese',{timeZone:'UTC',year:'numeric',month:'numeric',day:'numeric'});
+    /* 瀏覽器把 2030 年春節算成 2/2，實際新月在 2/3 00:07（北京時間）→ 正月整月往後一天；2028–2036 其他月份都用天文新月核對過 */
+    const D=864e5,A=Date.UTC(2030,1,2),Z=Date.UTC(2030,2,3),get=t=>{const o={};F.formatToParts(new Date(t>=A&&t<=Z&&t!==A?t-D:t)).forEach(p=>o[p.type]=p.value);if(t===A){o.relatedYear='2029';o.month='12';o.day='30'}return o};
+    const t=Date.parse(ds+'T00:00:00Z'),p=get(t),y=+p.relatedYear,mon=parseInt(p.month),leap=/bis/i.test(p.month),day=+p.day;
+    if(!y||!mon||!day)return null;
+    const monName=(leap?'閏':'')+LUNAR_MON_NAMES[mon-1],dayName=LUNAR_DAY_NAMES[day-1],next=get(t+86400000);
+    const eve=mon===12&&parseInt(next.month)===1; let fest=leap?'':LUNAR_FESTIVALS[mon+'-'+day]||''; if(mon===12)fest=eve?'除夕':'';
+    return {term:'',year:y,yn:'甲乙丙丁戊己庚辛壬癸'[(y+6)%10]+'子丑寅卯辰巳午未申酉戌亥'[(y+8)%12],za:'鼠牛虎兔龍蛇馬羊猴雞狗豬'[(y+8)%12],mon,day,monName,dayName,fest,str:monName+'·'+dayName};
+  }catch(e){return null}
+}
 function getLunarDate(ds){
   if(ds.startsWith("2027-"))return calendarLunar2027(ds);
+  if(+ds.slice(0,4)>2027)return lunarByIntl(ds); /* 2028 起用瀏覽器內建農曆，不用每年補表 */
   const yr = +ds.slice(0,4);
   // Find the CNY closest to or before this date
   let cnyYr = yr;
