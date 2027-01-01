@@ -51,7 +51,8 @@
   var OFFDAY={'2025-09-25':1};   /* 考勤表記停工，但行事曆是調換假 → 放假 */
   var SDX=[];                    /* 頁面另外讀到的停工登記（HRA-PAY 停工頁），之後新登記的也認得 */
   function addStops(list){SDX=(list||[]).filter(function(x){return x&&x[0]&&x[1];});}
-  function regKind(date){if(!date||new Date(date+'T00:00:00Z').getUTCDay()===0)return null;var i;for(i=0;i<SD.length;i++)if(date>=SD[i][0]&&date<=SD[i][1])return SD[i][2];for(i=0;i<SDX.length;i++)if(date>=SDX[i][0]&&date<=SDX[i][1])return SDX[i][2]==='full'?'full':'half';return null;}
+  /* shortOnly：沒有考勤表的日子只認 7 天內的短停工；長期停工（2020–2022）期間沒有考勤表的多半是國定假日，不算 */
+  function regKind(date,shortOnly){var lng=function(x){return shortOnly&&(new Date(x[1]+'T00:00:00Z')-new Date(x[0]+'T00:00:00Z'))/864e5>7;};if(!date||new Date(date+'T00:00:00Z').getUTCDay()===0)return null;var i;for(i=0;i<SD.length;i++)if(date>=SD[i][0]&&date<=SD[i][1]){if(lng(SD[i]))return null;return SD[i][2];}for(i=0;i<SDX.length;i++)if(date>=SDX[i][0]&&date<=SDX[i][1]&&!lng(SDX[i]))return SDX[i][2]==='full'?'full':'half';return null;}
   function isProdSub(r){return !!r.isSubtotal&&(/^生產部$/.test(clean(r.dept))||(!clean(r.dept)&&/^生產部$/.test(clean(r.sect))));}
   function dayKind(rows,date){
     var g=(rows||[]).filter(function(r){return r.isGrand;})[0],rg=regKind(date);if(!g)return rg;
@@ -135,7 +136,7 @@
     var D=days.length,G=days.map(function(d){var g=d.rows.filter(function(r){return r.isGrand;})[0],sew=d.rows.filter(isSewingLine);var dk=dayKind(d.rows,d.date),ni=noIdleDay(d.rows),pg=rateParts(g,dk,ni);return {date:d.date,g:g,rows:d.rows,sew:sum(sew,ttl),gr:groupsForDay(d.rows),dk:dk,ni:ni,ra:pg.a,rr:pg.r};});
     var cnt=function(list){var c={full:0,half:0,off:0};list.forEach(function(x){if(x.dk)c[x.dk]++;});return c;},C=cnt(G),daily0=mode==='daily';
     /* 期間裡沒有考勤表的停工日（例如 2026-07-04）也要算進停工天數 */
-    if(!daily0&&/^\d{4}/.test(String(opt.key||''))){var have={};G.forEach(function(x){have[x.date]=1;});var ks=String(opt.key),d0=mode==='yearly'?ks.slice(0,4)+'-01-01':mode==='monthly'?ks.slice(0,7)+'-01':ks.slice(0,10),z=new Date(d0+'T00:00:00Z'),i0;if(!isNaN(z))for(i0=0;i0<366;i0++){var ds=z.toISOString().slice(0,10);if(mode==='yearly'?ds.slice(0,4)!==ks.slice(0,4):mode==='monthly'?ds.slice(0,7)!==ks.slice(0,7):i0>6)break;if(!have[ds]){var rk=regKind(ds);if(rk)C[rk]++;}z.setUTCDate(z.getUTCDate()+1);}}
+    if(!daily0&&/^\d{4}/.test(String(opt.key||''))){var have={};G.forEach(function(x){have[x.date]=1;});var ks=String(opt.key),d0=mode==='yearly'?ks.slice(0,4)+'-01-01':mode==='monthly'?ks.slice(0,7)+'-01':ks.slice(0,10),z=new Date(d0+'T00:00:00Z'),i0;if(!isNaN(z))for(i0=0;i0<366;i0++){var ds=z.toISOString().slice(0,10);if(mode==='yearly'?ds.slice(0,4)!==ks.slice(0,4):mode==='monthly'?ds.slice(0,7)!==ks.slice(0,7):i0>6)break;if(!have[ds]){var rk=regKind(ds,true);if(rk)C[rk]++;}z.setUTCDate(z.getUTCDate()+1);}}
     var stopN=C.full+C.half+C.off;
     var avg=function(f){return sum(G,f)/D;};
     var att=sum(G,function(x){return n(x.g.att);}),rep=sum(G,function(x){return report(x.g);}),ra=sum(G,function(x){return x.ra;}),rr=sum(G,function(x){return x.rr;}),rate=rr>0?ra/rr:null,idleT=sum(G,function(x){return n(x.g.idle);});
