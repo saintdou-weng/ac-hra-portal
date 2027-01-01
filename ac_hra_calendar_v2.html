@@ -254,6 +254,7 @@ select.hdr-sel{background:rgba(255,255,255,.92);border:none;color:var(--green);p
 @media(max-width:650px){.period-seg{width:100%}.period-seg button{flex:1}.analysis-controls .btn{flex:1}.tg-inline-controls{grid-template-columns:1fr}}
 </style>
 <script src="shared/hra-report.js?v=2" defer></script>
+<script src="shared/att-tg.js?v=17"></script>
 <style id="cal-compact-1123">
 /* 2026-11-23 Paul：行事曆上方太擠、看不出各顆是做什麼、歷年不能直接選 →
    ① 年份改成一排可以直接點的年（歷年都在）② 統計、說明各縮成一行 ③ 功能鈕圖示下面加字 ④ 圖例收成一行（點了展開）⑤ 檢視＋動作排成一列 */
@@ -1337,7 +1338,16 @@ function buildDateMap(list){
   return m;
 }
 function getHols(year){ return DB[year]||[]; }
-function holName(h){ return h[lang]||h.zh||h.en||''; }
+/* 2027-01-01 Paul：停工要看得出「全停」還是「半停」。只加在顯示的名稱前面，不改資料。
+   已核對的日期用 shared/att-tg.js 的停工表（和考勤、HRA-PAY 停工頁同一份）；新登記的看備註「幾/幾 組停工」，沒寫就看是不是部分適用。 */
+function stopTag(h,lg){
+  lg=lg||lang;const nm=String(h.zh||'')+' '+String(h.en||'');
+  if(!(h.type==='stopwork'||(h.type==='halfpay'&&/停工|shutdown/i.test(nm)))||/全停|半停/.test(nm)||h.id==='20-incident')return'';
+  let k=window.HRAAttTg&&HRAAttTg.regKind?HRAAttTg.regKind(h.date):null;
+  if(!k){const m=/(\d+)\s*\/\s*(\d+)\s*組/.exec(h.note||'');k=m?(+m[1]>=+m[2]?'full':'half'):h.appliesTo==='partial'?'half':null;}
+  return k?'【'+({zh:{full:'全停',half:'半停'},en:{full:'Full',half:'Partial'},km:{full:'ផ្អាកទាំងស្រុង',half:'ផ្អាកមួយផ្នែក'}}[lg]||{full:'Full',half:'Partial'})[k]+'】':'';
+}
+function holName(h){ return stopTag(h)+(h[lang]||h.zh||h.en||''); }
 function typeCfg(type){ return TYPE_CFG[type]||TYPE_CFG.legal; }
 function badgeHtml(type){
   const c=typeCfg(type);
@@ -2045,7 +2055,7 @@ function renderSummary(){
       <td style="font-weight:600;white-space:nowrap">${h.date}</td>
       <td style="color:var(--text3);white-space:nowrap">${h.enddate||'-'}</td>
       <td>${badgeHtml(h.type)}</td>
-      <td style="font-weight:600;color:${tc.text}">${tc.icon} ${h.zh||'-'}</td>
+      <td style="font-weight:600;color:${tc.text}">${tc.icon} ${stopTag(h,'zh')}${h.zh||'-'}</td>
       <td style="color:var(--text2);font-size:.72rem">${h.en||'-'}</td>
       <td style="color:var(--text2);font-size:.72rem">${h.km||'-'}</td>
       <td style="text-align:center;font-weight:700;color:var(--green)">${h.days}</td>
@@ -2091,7 +2101,7 @@ function renderManage(){
       <div class="hol-bar" style="background:${tc.dot}"></div>
       <div style="width:28px;text-align:center;font-size:1.1rem">${tc.icon}</div>
       <div style="flex:1;min-width:0">
-        <div style="font-weight:700;font-size:.85rem;color:${tc.text}">${h.zh}</div>
+        <div style="font-weight:700;font-size:.85rem;color:${tc.text}">${stopTag(h,'zh')}${h.zh}</div>
         <div style="font-size:.7rem;color:var(--text2);margin-top:2px">
           ${h.date}${h.enddate?' → '+h.enddate:''} | ${h.days}天 | ${wdName(h.date)}
           ${h.note?` | ${h.note}`:''}
@@ -2255,7 +2265,7 @@ function exportHTML(){
   const rows=list.map((h,i)=>`<tr>
     <td>${i+1}</td><td>${h.date}</td><td>${h.enddate||'-'}</td>
     <td><span style="background:${typeCfg(h.type).bg};color:${typeCfg(h.type).text};padding:2px 6px;border-radius:4px;font-size:12px">${typeCfg(h.type).zh}</span></td>
-    <td><strong>${h.zh}</strong></td><td>${h.en}</td><td>${h.km}</td>
+    <td><strong>${stopTag(h,'zh')}${h.zh}</strong></td><td>${stopTag(h,'en')}${h.en}</td><td>${h.km}</td>
     <td style="text-align:center">${h.days}</td><td>${wdName(h.date)}</td><td>${h.note||''}</td>
   </tr>`).join('');
   const html=`<!DOCTYPE html><html><head><meta charset="UTF-8"><title>🇰🇭 ${yr}年柬埔寨假日</title>
