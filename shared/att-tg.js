@@ -1,4 +1,5 @@
-/* AC HRA 考勤 Telegram 摘要 v5（2026-11-13）
+/* AC HRA 考勤 Telegram 摘要 v6（2027-01-01）
+   v6 Paul 2027-01-01：停工分「全停／半停」；停工那天只標示，不算出勤率（停工的人不能放進應到去除）；週／月／年的平均把停工日扣掉另外註明。
    v5 Paul：總覽一項一行、數字在前對齊；人車比、流失率各自一行；男女用 🚺（紫）🚹（藍）兩種顏色的圖示，不可換成同色。
    v5 Paul 11/25：各車縫組手機上一組一列（出勤/人數合欄、出勤率取整數）。
    v4 Paul：排列要整齊——入離明細、各部門、各車縫組都用「等寬數字在前、名稱在後」的表；車縫組後面加請假類型人數。
@@ -15,7 +16,7 @@
   function n(v){return Number(v)||0;}
   function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}
   /* 英柬（enkm）：英文後面接高棉文；字典沒有的詞只出英文。語言只有 中文／English／中英／英柬，不單獨出柬文 */
-  var KM={'Daily Attendance':'វត្តមានប្រចាំថ្ងៃ','Weekly Attendance':'វត្តមានប្រចាំសប្តាហ៍','Monthly Attendance':'វត្តមានប្រចាំខែ','Annual Attendance':'វត្តមានប្រចាំឆ្នាំ','Attendance':'អត្រាវត្តមាន','incl. maternity':'រួមទាំងច្បាប់មាតុភាព','excl. maternity':'មិនរាប់ច្បាប់មាតុភាព','Daily averages below':'ខាងក្រោមជាមធ្យមប្រចាំថ្ងៃ','Headcount':'ចំនួនបុគ្គលិក','Due':'ត្រូវមក','Present':'មកធ្វើការ','Absent':'អវត្តមាន','On leave':'សុំច្បាប់','no permission':'ឈប់គ្មានច្បាប់','Leave types':'ប្រភេទច្បាប់','F':'ស្រី','M':'ប្រុស','Sewers':'ជាងដេរ','Indirect':'មិនមែនជាងដេរ','Ratio':'សមាមាត្របុគ្គលិក/ជាងដេរ','slightly high':'ខ្ពស់បន្តិច','too high':'ខ្ពស់ពេក','Join':'ចូល','Resign':'ចេញ','Turnover':'អត្រាចេញ','Transfer':'ផ្លាស់ប្តូរ','Joined':'ចូលធ្វើការ','Resigned':'លាឈប់','Month to date':'សរុបខែនេះ','Net':'ចំនួនសុទ្ធ','Join / resign detail':'លម្អិតចូល / ចេញ','join / resign / unit':'ចូល / ចេញ / ផ្នែក','Sewers total':'ជាងដេរសរុប','Total':'សរុប','Period person-days':'ចំនួនថ្ងៃច្បាប់សរុប','Daily':'ប្រចាំថ្ងៃ','Weekly':'ប្រចាំសប្តាហ៍','Monthly':'ប្រចាំខែ','By department':'តាមផ្នែក','att./due · rate':'មក/ត្រូវមក · អត្រា','(daily avg)':'(មធ្យមប្រចាំថ្ងៃ)','Sewing lines':'ក្រុមដេរ','HC / att. / rate / leave':'ចំនួន / មក / អត្រា / ច្បាប់','Below 88%':'ក្រោម 88%','absent':'អវត្តមាន','Verified':'បានផ្ទៀងផ្ទាត់ត្រឹមត្រូវ','depts = factory':'ផ្នែកសរុប = រោងចក្រ','No data':'គ្មានទិន្នន័យ','Sewer':'ជាងដេរ','Other ':'ផ្សេងៗ ',' units':' ផ្នែក','excl. ML':'មិនរាប់ ML','Dept totals ≠ factory — check platform':'ផ្នែកសរុប ≠ រោងចក្រ — សូមពិនិត្យ'};
+  var KM={'Daily Attendance':'វត្តមានប្រចាំថ្ងៃ','Weekly Attendance':'វត្តមានប្រចាំសប្តាហ៍','Monthly Attendance':'វត្តមានប្រចាំខែ','Annual Attendance':'វត្តមានប្រចាំឆ្នាំ','Attendance':'អត្រាវត្តមាន','incl. maternity':'រួមទាំងច្បាប់មាតុភាព','excl. maternity':'មិនរាប់ច្បាប់មាតុភាព','Daily averages below':'ខាងក្រោមជាមធ្យមប្រចាំថ្ងៃ','Headcount':'ចំនួនបុគ្គលិក','Due':'ត្រូវមក','Present':'មកធ្វើការ','Full shutdown':'ផ្អាកទាំងស្រុង','Partial shutdown':'ផ្អាកមួយផ្នែក','Shutdown':'ផ្អាកការងារ','Closed':'បិទ','Absent':'អវត្តមាន','On leave':'សុំច្បាប់','no permission':'ឈប់គ្មានច្បាប់','Leave types':'ប្រភេទច្បាប់','F':'ស្រី','M':'ប្រុស','Sewers':'ជាងដេរ','Indirect':'មិនមែនជាងដេរ','Ratio':'សមាមាត្របុគ្គលិក/ជាងដេរ','slightly high':'ខ្ពស់បន្តិច','too high':'ខ្ពស់ពេក','Join':'ចូល','Resign':'ចេញ','Turnover':'អត្រាចេញ','Transfer':'ផ្លាស់ប្តូរ','Joined':'ចូលធ្វើការ','Resigned':'លាឈប់','Month to date':'សរុបខែនេះ','Net':'ចំនួនសុទ្ធ','Join / resign detail':'លម្អិតចូល / ចេញ','join / resign / unit':'ចូល / ចេញ / ផ្នែក','Sewers total':'ជាងដេរសរុប','Total':'សរុប','Period person-days':'ចំនួនថ្ងៃច្បាប់សរុប','Daily':'ប្រចាំថ្ងៃ','Weekly':'ប្រចាំសប្តាហ៍','Monthly':'ប្រចាំខែ','By department':'តាមផ្នែក','att./due · rate':'មក/ត្រូវមក · អត្រា','(daily avg)':'(មធ្យមប្រចាំថ្ងៃ)','Sewing lines':'ក្រុមដេរ','HC / att. / rate / leave':'ចំនួន / មក / អត្រា / ច្បាប់','Below 88%':'ក្រោម 88%','absent':'អវត្តមាន','Verified':'បានផ្ទៀងផ្ទាត់ត្រឹមត្រូវ','depts = factory':'ផ្នែកសរុប = រោងចក្រ','No data':'គ្មានទិន្នន័យ','Sewer':'ជាងដេរ','Other ':'ផ្សេងៗ ',' units':' ផ្នែក','excl. ML':'មិនរាប់ ML','Dept totals ≠ factory — check platform':'ផ្នែកសរុប ≠ រោងចក្រ — សូមពិនិត្យ'};
   function lab(lang,zh,en){if(lang==='enkm'){var k=KM[en]||KM[String(en).trim()];return k?en+' '+k:en;}return lang==='zh'?zh:(lang==='en'||lang==='km')?en:zh+' '+en;}
   function ttl(r){return n(r.m)+n(r.f);}
   function report(r){return ttl(r)-n(r.resign)+n(r.join)+n(r.ti)-n(r.to);}
@@ -39,6 +40,42 @@
     if(/^line\s*0*\d+$/i.test(b)||/^l\s*0*\d+$/i.test(b))return true;
     return /sewing|garment|apron|車縫|成衣|圍裙/i.test(sect)&&/\d/.test(line);
   }
+  /* ── 停工判定（頁面、摘要、GAS 共用這一份）──
+     Paul 11/27 的規則：只看生產部門。生產部門上班 ≤5%（至少容許 2 人）＝全停 full；有停工但超過 5%＝半停 half。
+     off＝全廠幾乎沒人來、又不是停工（放假）。三種都不算出勤率。
+     SD＝已核對的停工日（2027-01-01，和 HRA-PAY 停工頁一致）：考勤表沒填「停工」欄、或那天根本沒有考勤表時用。 */
+  var SD=[['2020-06-08','2020-08-08','half'],['2021-03-06','2021-03-31','half'],['2022-02-15','2022-06-20','half'],
+    ['2023-09-09','2023-09-11','full'],['2023-09-15','2023-09-16','full'],['2023-09-22','2023-09-23','full'],['2023-09-29','2023-09-30','full'],['2023-10-06','2023-10-07','full'],['2023-10-18','2023-10-21','full'],['2023-10-23','2023-10-24','full'],['2023-10-27','2023-10-28','full'],['2023-11-03','2023-11-04','full'],['2023-11-10','2023-11-11','full'],['2023-11-17','2023-11-18','full'],['2023-11-24','2023-11-25','full'],
+    ['2025-05-02','2025-05-03','full'],['2025-05-23','2025-05-24','full'],['2025-05-30','2025-05-31','full'],['2025-06-06','2025-06-07','full'],['2025-09-18','2025-09-19','half'],
+    ['2026-07-04','2026-07-04','full'],['2026-07-11','2026-07-11','full'],['2026-07-17','2026-07-17','half'],['2026-07-18','2026-07-18','full'],['2026-07-24','2026-07-24','half'],['2026-07-25','2026-07-25','full'],['2026-12-01','2026-12-05','half'],['2026-12-14','2026-12-19','half']];
+  var OFFDAY={'2025-09-25':1};   /* 考勤表記停工，但行事曆是調換假 → 放假 */
+  var SDX=[];                    /* 頁面另外讀到的停工登記（HRA-PAY 停工頁），之後新登記的也認得 */
+  function addStops(list){SDX=(list||[]).filter(function(x){return x&&x[0]&&x[1];});}
+  function regKind(date){if(!date||new Date(date+'T00:00:00Z').getUTCDay()===0)return null;var i;for(i=0;i<SD.length;i++)if(date>=SD[i][0]&&date<=SD[i][1])return SD[i][2];for(i=0;i<SDX.length;i++)if(date>=SDX[i][0]&&date<=SDX[i][1])return SDX[i][2]==='full'?'full':'half';return null;}
+  function isProdSub(r){return !!r.isSubtotal&&(/^生產部$/.test(clean(r.dept))||(!clean(r.dept)&&/^生產部$/.test(clean(r.sect))));}
+  function dayKind(rows,date){
+    var g=(rows||[]).filter(function(r){return r.isGrand;})[0],rg=regKind(date);if(!g)return rg;
+    var T=ttl(g),rep=report(g);if(!(T>0)||!(rep>0))return rg;
+    var pres=n(g.att)/rep;
+    if(OFFDAY[date])return 'off';
+    if(n(g.idle)/T>=0.05||(rg&&pres<0.85)){var p=rows.filter(isProdSub)[0],full=p&&ttl(p)>0?n(p.att)<=Math.max(2,Math.round(ttl(p)*0.05)):pres<=0.08;return full?'full':'half';}
+    if(n(g.att)>0&&pres<0.1)return 'off';
+    return null;
+  }
+  /* 停工日裡的某一列（部門／各組）：那一組自己停了多少。沒停的組照常算出勤率。 */
+  function rowKind(r,dk,noIdle){
+    if(!dk)return null;if(dk==='off')return 'off';if(r.isGrand||isProdSub(r))return dk;
+    var T=ttl(r),a=n(r.att),rep=report(r);if(!(T>0))return null;
+    var stopped=noIdle?(rep>0&&a/rep<0.75):n(r.idle)/T>=0.15;if(!stopped)return null;
+    return a<=T*0.05||(T>=10&&a<=2)?'full':'half';
+  }
+  function noIdleDay(rows){return !(rows||[]).some(function(r){return n(r.idle)>0;});}
+  /* 算出勤率用的分子、分母：停工的列不算；停工日照常上班的組，把零星停工的人從應到扣掉 */
+  function rateParts(r,dk,noIdle){var k=rowKind(r,dk,noIdle);return k?{k:k,a:0,r:0}:{k:null,a:n(r.att),r:report(r)-(dk?n(r.idle):0)};}
+  function kindLab(lang,k,short){if(!k)return '—';if(short)return lang==='zh'||lang==='both'?{full:'全停',half:'半停',off:'放假'}[k]:{full:'FULL',half:'PART',off:'OFF'}[k];return k==='full'?lab(lang,'全停','Full shutdown'):k==='half'?lab(lang,'半停','Partial shutdown'):lab(lang,'放假','Closed');}
+  /* 一段期間全部沒有可算出勤率的日子時，該寫什麼 */
+  function mixKind(c){return c.half?'half':c.full?'full':c.off?'off':null;}
+  function kindNote(lang,c){var o=[];if(c.full)o.push(lab(lang,'全停','Full shutdown')+' '+c.full+(lang==='zh'?' 天':' d'));if(c.half)o.push(lab(lang,'半停','Partial shutdown')+' '+c.half+(lang==='zh'?' 天':' d'));if(c.off)o.push(lab(lang,'放假','Closed')+' '+c.off+(lang==='zh'?' 天':' d'));return o.join(' · ');}
   /* 一天的不重疊分組 */
   function groupsForDay(rows){
     var grand=rows.filter(function(r){return r.isGrand;})[0];
@@ -95,20 +132,26 @@
     L.push('📊 <b>VRT '+esc(title)+'</b> · '+esc(per));
     L.push('━━━━━━━━━━━━');
     if(!days.length){L.push(lab(lang,'沒有資料','No data'));return L.join('\n');}
-    var D=days.length,G=days.map(function(d){var g=d.rows.filter(function(r){return r.isGrand;})[0],sew=d.rows.filter(isSewingLine);return {date:d.date,g:g,rows:d.rows,sew:sum(sew,ttl),gr:groupsForDay(d.rows)};});
+    var D=days.length,G=days.map(function(d){var g=d.rows.filter(function(r){return r.isGrand;})[0],sew=d.rows.filter(isSewingLine);var dk=dayKind(d.rows,d.date),ni=noIdleDay(d.rows),pg=rateParts(g,dk,ni);return {date:d.date,g:g,rows:d.rows,sew:sum(sew,ttl),gr:groupsForDay(d.rows),dk:dk,ni:ni,ra:pg.a,rr:pg.r};});
+    var cnt=function(list){var c={full:0,half:0,off:0};list.forEach(function(x){if(x.dk)c[x.dk]++;});return c;},C=cnt(G),daily0=mode==='daily';
+    /* 期間裡沒有考勤表的停工日（例如 2026-07-04）也要算進停工天數 */
+    if(!daily0&&/^\d{4}/.test(String(opt.key||''))){var have={};G.forEach(function(x){have[x.date]=1;});var ks=String(opt.key),d0=mode==='yearly'?ks.slice(0,4)+'-01-01':mode==='monthly'?ks.slice(0,7)+'-01':ks.slice(0,10),z=new Date(d0+'T00:00:00Z'),i0;if(!isNaN(z))for(i0=0;i0<366;i0++){var ds=z.toISOString().slice(0,10);if(mode==='yearly'?ds.slice(0,4)!==ks.slice(0,4):mode==='monthly'?ds.slice(0,7)!==ks.slice(0,7):i0>6)break;if(!have[ds]){var rk=regKind(ds);if(rk)C[rk]++;}z.setUTCDate(z.getUTCDate()+1);}}
+    var stopN=C.full+C.half+C.off;
     var avg=function(f){return sum(G,f)/D;};
-    var att=sum(G,function(x){return n(x.g.att);}),rep=sum(G,function(x){return report(x.g);}),rate=rep>0?att/rep:null;
+    var att=sum(G,function(x){return n(x.g.att);}),rep=sum(G,function(x){return report(x.g);}),ra=sum(G,function(x){return x.ra;}),rr=sum(G,function(x){return x.rr;}),rate=rr>0?ra/rr:null,idleT=sum(G,function(x){return n(x.g.idle);});
     var hc=avg(function(x){return ttl(x.g);}),M=avg(function(x){return n(x.g.m);}),F=avg(function(x){return n(x.g.f);});
     var sewD=G.filter(function(x){return x.sew>0;}),S=sewD.length?sum(sewD,function(x){return x.sew;})/sewD.length:0,ST=sewD.length?sum(sewD,function(x){return ttl(x.g);})/sewD.length:0;
     var lv={};LV.forEach(function(x){lv[x[0]]=sum(G,function(y){return n(y.g[x[0]]);});});
     var join=sum(G,function(x){return n(x.g.join);}),res=sum(G,function(x){return n(x.g.resign);});
     var daily=mode==='daily',avgTag=daily?'':lab(lang,'日均','avg ');
-    L.push(dot(rate)+' <b>'+lab(lang,'出勤率','Attendance')+' '+pc(rate)+'</b>');
-    L.push(bar(rate));
+    if(rate==null&&stopN){L.push('⏸ <b>'+kindLab(lang,mixKind(C))+'</b>'+(daily?'':'（'+kindNote(lang,C)+'）'));L.push('<i>'+lab(lang,'停工日只標示，不算出勤率','Shutdown days are marked only, no attendance rate')+'</i>');}
+    else{L.push(dot(rate)+' <b>'+lab(lang,'出勤率','Attendance')+' '+pc(rate)+'</b>');
+    L.push(bar(rate));if(stopN)L.push('⏸ <i>'+lab(lang,'不含','Excludes')+' '+kindNote(lang,C)+'</i>');}
     /* 含產假／不含產假：產假的人算在應到裡會把出勤率拉低，兩個都列 */
-    if(lv.ml>0){var rateX=(rep-lv.ml)>0?att/(rep-lv.ml):null;L.push(dot(rate)+' <code>'+padL(pc(rate),6)+'</code> '+lab(lang,'含產假','incl. maternity'));L.push(dot(rateX)+' <code>'+padL(pc(rateX),6)+'</code> <b>'+lab(lang,'不含產假','excl. maternity')+'</b>（ML '+r1(lv.ml/D)+'）');}
+    var mlR=sum(G,function(x){return x.dk?0:n(x.g.ml);});if(mlR>0&&rate!=null){var rateX=(rr-mlR)>0?ra/(rr-mlR):null;L.push(dot(rate)+' <code>'+padL(pc(rate),6)+'</code> '+lab(lang,'含產假','incl. maternity'));L.push(dot(rateX)+' <code>'+padL(pc(rateX),6)+'</code> <b>'+lab(lang,'不含產假','excl. maternity')+'</b>（ML '+r1(lv.ml/D)+'）');}
     /* v5（Paul 11/13）：總覽改成一項一行、數字在前對齊，手機上不再一長串換行 */
-    var ov=[[r1(hc),'👥 '+lab(lang,'在職','Headcount')],[r1(rep/D),'📌 '+lab(lang,'應到','Due')],[r1(att/D),'✅ <b>'+lab(lang,'出勤','Present')+'</b>'],[r1((rep-att)/D),'➖ '+lab(lang,'未到','Absent')],[r1(sum(G,function(x){return leave(x.g);})/D),'📋 '+lab(lang,'請假','On leave')],[r1(lv.np/D),(lv.np?'🔴':'🟢')+' NP '+lab(lang,'無故缺勤','no permission')]];
+    var ov=[[r1(hc),'👥 '+lab(lang,'在職','Headcount')],[r1(rep/D),'📌 '+lab(lang,'應到','Due')],[r1(att/D),'✅ <b>'+lab(lang,'出勤','Present')+'</b>'],[r1((rep-att-idleT)/D),'➖ '+lab(lang,'未到','Absent')],[r1(sum(G,function(x){return leave(x.g);})/D),'📋 '+lab(lang,'請假','On leave')],[r1(lv.np/D),(lv.np?'🔴':'🟢')+' NP '+lab(lang,'無故缺勤','no permission')]];
+    if(idleT>0)ov.splice(3,0,[r1(idleT/D),'⏸ '+lab(lang,'停工','Shutdown')]);
     var ow=Math.max.apply(null,ov.map(function(x){return String(x[0]).length;}));
     if(!daily)L.push('<i>'+lab(lang,'以下為日均','Daily averages below')+'</i>');
     ov.forEach(function(x){L.push('<code>'+padL(x[0],ow)+'</code> '+x[1]);});
@@ -149,40 +192,44 @@
       if(mode==='weekly'||(mode==='monthly'&&D<=8))G.forEach(function(x){buckets.push({label:(mode==='weekly'?wd(x.date):x.date.slice(5)),items:[x]});});
       else{var key=mode==='yearly'?function(d){return d.slice(0,7);}:function(d){var t=new Date(d+'T00:00:00Z'),w=(t.getUTCDay()+6)%7;t.setUTCDate(t.getUTCDate()-w);return t.toISOString().slice(5,10);};var mp={};G.forEach(function(x){var k=key(x.date);(mp[k]=mp[k]||[]).push(x);});Object.keys(mp).sort().forEach(function(k){buckets.push({label:mode==='yearly'?k.slice(5):'W '+k,items:mp[k]});});}
       L.push('');L.push('📅 <b>'+(mode==='weekly'?lab(lang,'每天','Daily'):mode==='yearly'?lab(lang,'每月','Monthly'):lab(lang,'每週','Weekly'))+'</b>');
-      buckets.forEach(function(b){var a=sum(b.items,function(x){return n(x.g.att);}),r=sum(b.items,function(x){return report(x.g);}),rt=r>0?a/r:null;L.push(esc(b.label)+' '+bar(rt,8)+' '+pc(rt)+' · '+Math.round(a/b.items.length));});
+      buckets.forEach(function(b){var a=sum(b.items,function(x){return n(x.g.att);}),r=sum(b.items,function(x){return x.rr;}),rt=r>0?sum(b.items,function(x){return x.ra;})/r:null,bc=cnt(b.items),bn=kindNote(lang,bc);L.push(esc(b.label)+' '+(rt==null&&bn?'⏸ <b>'+(b.items.length===1?kindLab(lang,mixKind(bc)):bn)+'</b>':bar(rt,8)+' '+pc(rt)+(bn?' ⏸'+bn:''))+' · '+Math.round(a/b.items.length));});
     }
     /* 部門（合併期間） */
-    var gm={},order=[];G.forEach(function(x){x.gr.groups.forEach(function(g){if(!gm[g.name]){gm[g.name]={name:g.name,m:0,f:0,att:0,rep:0,join:0,resign:0,ti:0,to:0,days:0};LV.forEach(function(y){gm[g.name][y[0]]=0;});order.push(g.name);}var o=gm[g.name];o.days++;o.att+=n(g.att);o.rep+=report(g);o.m+=n(g.m);o.f+=n(g.f);o.join+=n(g.join);o.resign+=n(g.resign);LV.forEach(function(y){o[y[0]]+=n(g[y[0]]);});});});
+    var gm={},order=[];G.forEach(function(x){x.gr.groups.forEach(function(g){if(!gm[g.name]){gm[g.name]={name:g.name,ra:0,rr:0,rd:0,rml:0,kc:{full:0,half:0,off:0},m:0,f:0,att:0,rep:0,join:0,resign:0,ti:0,to:0,days:0};LV.forEach(function(y){gm[g.name][y[0]]=0;});order.push(g.name);}var o=gm[g.name];o.days++;var gp=rateParts(g,x.dk,x.ni);o.ra+=gp.a;o.rr+=gp.r;if(gp.k)o.kc[gp.k]++;else{o.rd++;o.rml+=n(g.ml);}o.att+=n(g.att);o.rep+=report(g);o.m+=n(g.m);o.f+=n(g.f);o.join+=n(g.join);o.resign+=n(g.resign);LV.forEach(function(y){o[y[0]]+=n(g[y[0]]);});});});
+    var stN=function(o){var c=o.kc.full+o.kc.half;return !daily&&o.rr>0&&c?' <i>⏸'+kindNote(lang,{full:o.kc.full,half:o.kc.half})+'</i>':'';};
+    var padK=function(k,w){var t=kindLab(lang,k,1),cw=/[^\x00-\x7f]/.test(t)?t.length*2:t.length,o='';while(o.length+cw<w)o+=' ';return o+t;};
     var gl=order.map(function(k){return gm[k];}).filter(function(o){return o.m+o.f>0;});
     if(gl.length){
       L.push('');L.push('🏢 <b>'+lab(lang,'各部門','By department')+'</b> · '+lab(lang,'出勤/應到・出勤率','att./due · rate')+(daily?'':' '+lab(lang,'（日均）','(daily avg)')));
       gl.sort(function(a,b){return (b.m+b.f)-(a.m+a.f);});
-      var w1=Math.max.apply(null,gl.map(function(o){return (r1(o.att/o.days)+'/'+r1(o.rep/o.days)).length;}));
-      gl.forEach(function(o){var rt=o.rep>0?o.att/o.rep:null,c=leaveShort(o,daily?1:o.days),x=o.ml>0&&(o.rep-o.ml)>0?lab(lang,'不含產假','excl. ML')+' '+pc(o.att/(o.rep-o.ml)):'',jr=(o.join||o.resign)?(o.join?'+'+o.join:'')+(o.resign?'−'+o.resign:''):'';
-        L.push(dot(rt)+' <code>'+padL(r1(o.att/o.days)+'/'+r1(o.rep/o.days),w1)+' '+padL(pc(rt),6)+'</code> <b>'+esc(gname(o.name,lang))+'</b>'+(jr?' '+jr:''));
+      /* 有上班日的平均；全部停工的組才用原始人數 */var ar=function(o){return o.rd?r1(o.ra/o.rd)+'/'+r1(o.rr/o.rd):r1(o.att/o.days)+'/'+r1(o.rep/o.days);};
+      var w1=Math.max.apply(null,gl.map(function(o){return ar(o).length;}));
+      gl.forEach(function(o){var rt=o.rr>0?o.ra/o.rr:null,ko=rt==null?mixKind(o.kc):null,c=leaveShort(o,daily?1:o.days),x=rt!=null&&o.rml>0&&(o.rr-o.rml)>0?lab(lang,'不含產假','excl. ML')+' '+pc(o.ra/(o.rr-o.rml)):'',jr=(o.join||o.resign)?(o.join?'+'+o.join:'')+(o.resign?'−'+o.resign:''):'';
+        L.push((ko?'⏸':dot(rt))+' <code>'+padL(ar(o),w1)+' '+(ko?padK(ko,6):padL(pc(rt),6))+'</code> <b>'+esc(gname(o.name,lang))+'</b>'+(jr?' '+jr:'')+stN(o));
         if(c||x)L.push('      <i>'+[c,x].filter(Boolean).join(' · ')+'</i>');});
       L.push('<i>🟢≥92% 🟡≥88% 🔴&lt;88% · '+lab(lang,'第二行＝請假人數'+(daily?'':'（日均）'),'2nd line = leave headcount'+(daily?'':' (daily avg)'))+'</i>');
     }
     /* 各車縫組：一組一行（等寬對齊）——人數／出勤／出勤率；低於 88% 的另外點名 */
-    var lm={},lo=[];G.forEach(function(x){(x.rows||[]).filter(isSewingLine).forEach(function(r){var k=lineName(r);if(!lm[k]){lm[k]={name:k,att:0,rep:0,np:0,hc:0,days:0};LV.forEach(function(y){lm[k][y[0]]=0;});lo.push(k);}LV.forEach(function(y){lm[k][y[0]]+=n(r[y[0]]);});lm[k].att+=n(r.att);lm[k].rep+=report(r);lm[k].np+=n(r.np);lm[k].hc+=ttl(r);lm[k].days++;});});
+    var lm={},lo=[];G.forEach(function(x){(x.rows||[]).filter(isSewingLine).forEach(function(r){var k=lineName(r);if(!lm[k]){lm[k]={name:k,ra:0,rr:0,rd:0,rh:0,kc:{full:0,half:0,off:0},att:0,rep:0,np:0,hc:0,days:0};LV.forEach(function(y){lm[k][y[0]]=0;});lo.push(k);}LV.forEach(function(y){lm[k][y[0]]+=n(r[y[0]]);});var lp=rateParts(r,x.dk,x.ni);lm[k].ra+=lp.a;lm[k].rr+=lp.r;if(lp.k)lm[k].kc[lp.k]++;else{lm[k].rd++;lm[k].rh+=ttl(r);}lm[k].att+=n(r.att);lm[k].rep+=report(r);lm[k].np+=n(r.np);lm[k].hc+=ttl(r);lm[k].days++;});});
     if(lo.length){
       lo.sort(function(a,b){return a.localeCompare(b,undefined,{numeric:true});});
-      var th=0,ta=0,tr=0,sumH=0;lo.forEach(function(k){sumH+=lm[k].hc/lm[k].days;});
+      var th=0,ta=0,sumH=0;lo.forEach(function(k){sumH+=lm[k].hc/lm[k].days;});
       /* v5（Paul 11/25）：手機一組要一列寫完——「L1 27/28 96% AL1」，出勤/人數合一欄、出勤率取整數、組名寬 3 */
       var R0=function(v){return String(Math.round(v));},P0=function(v){return v==null?'—':Math.round(v*100)+'%';},wa=String(Math.round(sumH)).length*2+1;
       L.push('');L.push('🧵 <b>'+lab(lang,'各車縫組','Sewing lines')+'</b> · '+lab(lang,'出勤/人數・出勤率・請假','att./HC · rate · leave')+(daily?'':' '+lab(lang,'（日均）','(daily avg)')));
-      lo.forEach(function(k){var o=lm[k],rt=o.rep>0?o.att/o.rep:null,h=o.hc/o.days,a=o.att/o.days;th+=h;ta+=a;tr+=o.rep/o.days;var c=leaveShort(o,daily?1:o.days);L.push(dot(rt)+'<code>'+padR(esc(k),3)+padL(R0(a)+'/'+R0(h),wa)+padL(P0(rt),5)+'</code>'+(c?' '+c:''));});
-      L.push('🧮<code>'+padR('ALL',3)+padL(R0(ta)+'/'+R0(th),wa)+padL(pc(tr>0?ta/tr:null),7)+'</code>');
-      var low=lo.map(function(k){return lm[k];}).filter(function(o){return o.rep>0&&o.att/o.rep<0.88;}).sort(function(a,b){return a.att/a.rep-b.att/b.rep;});
-      if(low.length)L.push('🔴 '+lab(lang,'低於 88%','Below 88%')+'：'+low.map(function(o){return esc(o.name)+' '+pc(o.att/o.rep)+'（'+lab(lang,'缺','absent')+' '+r1((o.rep-o.att)/D)+(o.np?' · NP '+r1(o.np/D):'')+'）';}).join('、'));
+      var la=0,lr=0;lo.forEach(function(k){var o=lm[k],rt=o.rr>0?o.ra/o.rr:null,ko=rt==null?mixKind(o.kc):null,h=o.rd?o.rh/o.rd:o.hc/o.days,a=o.rd?o.ra/o.rd:o.att/o.days;th+=h;ta+=a;la+=o.ra;lr+=o.rr;var c=leaveShort(o,daily?1:o.days);L.push((ko?'⏸':dot(rt))+'<code>'+padR(esc(k),3)+padL(R0(a)+'/'+R0(h),wa)+(ko?padK(ko,5):padL(P0(rt),5))+'</code>'+(c?' '+c:'')+stN(o));});
+      L.push('🧮<code>'+padR('ALL',3)+padL(R0(ta)+'/'+R0(th),wa)+padL(lr>0?pc(la/lr):'',7)+'</code>'+(lr>0&&stopN?' <i>'+lab(lang,'不含停工的組','excl. stopped lines')+'</i>':''));
+      var low=lo.map(function(k){return lm[k];}).filter(function(o){return o.rr>0&&o.ra/o.rr<0.88;}).sort(function(a,b){return a.ra/a.rr-b.ra/b.rr;});
+      if(low.length)L.push('🔴 '+lab(lang,'低於 88%','Below 88%')+'：'+low.map(function(o){return esc(o.name)+' '+pc(o.ra/o.rr)+'（'+lab(lang,'缺','absent')+' '+r1((o.rr-o.ra)/D)+(o.np?' · NP '+r1(o.np/D):'')+'）';}).join('、'));
     }
     /* 核對 */
     var ok=G.every(function(x){if(!x.gr.exact)return false;var gs=x.gr.groups;return Math.abs(sum(gs,ttl)-ttl(x.g))<0.5&&Math.abs(sum(gs,function(g){return n(g.att);})-n(x.g.att))<0.5;});
+    var vtx=rate==null&&stopN?' · '+lab(lang,'出勤','present')+' '+att+' ＋ '+lab(lang,'停工','shutdown')+' '+idleT+' / '+rep:' · '+ra+' ÷ '+rr+' = '+pc(rate);
     L.push('');
-    L.push(ok?'🔎 ✅ <b>'+lab(lang,'已核對正確','Verified')+'</b> · '+lab(lang,'部門加總＝全廠','depts = factory')+' · '+att+' ÷ '+rep+' = '+pc(rate)
-             :'🔎 ⚠️ <b>'+lab(lang,'部門加總與全廠不一致，請看平台','Dept totals ≠ factory — check platform')+'</b> · '+att+' ÷ '+rep+' = '+pc(rate));
+    L.push(ok?'🔎 ✅ <b>'+lab(lang,'已核對正確','Verified')+'</b> · '+lab(lang,'部門加總＝全廠','depts = factory')+vtx
+             :'🔎 ⚠️ <b>'+lab(lang,'部門加總與全廠不一致，請看平台','Dept totals ≠ factory — check platform')+'</b>'+vtx);
     return L.join('\n');
   }
-  var api={build:build,groupsForDay:groupsForDay,isSewingLine:isSewingLine,lineName:lineName,gname:gname};
+  var api={dayKind:dayKind,rowKind:rowKind,rateParts:rateParts,noIdleDay:noIdleDay,regKind:regKind,addStops:addStops,kindLab:kindLab,mixKind:mixKind,kindNote:kindNote,build:build,groupsForDay:groupsForDay,isSewingLine:isSewingLine,lineName:lineName,gname:gname};
   if(typeof module!=='undefined'&&module.exports)module.exports=api;else root.HRAAttTg=api;
 })(typeof window!=='undefined'?window:this);

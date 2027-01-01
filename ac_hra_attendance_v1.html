@@ -69,6 +69,7 @@ select{background:#fff;border:1px solid #d0d5e8;color:#1e2640;padding:6px 10px;b
 .dtbl .ml-h{background:#fde8e8!important}
 /* 2026-12-10 出勤日報：可收合欄位＋組別固定在左 */
 .att-fold-bar{display:flex;gap:6px;flex-wrap:wrap;margin:0 0 6px}.att-tg{cursor:pointer;border:1px solid #b9d7cf;border-radius:999px;padding:3px 10px;font-size:11px;font-weight:700;color:#1a6e5c;background:#f3faf8;user-select:none}
+.sd-chip{display:inline-block;padding:1px 7px;border-radius:999px;font-size:11px;font-weight:700;white-space:nowrap}
 .att-tgh{cursor:pointer;color:#0f5c4b!important;text-decoration:underline dotted}
 .att-fold.f-ds .g-ds,.att-fold.f-mv .g-mv,.att-fold:not(.f-mv) .g-mv-sum,.att-fold.f-lv .g-lv,.att-fold:not(.f-lv) .g-lv-sum{display:none}
 .att-fold .g-lv-sum.lv-has{color:#b45309;font-weight:700}
@@ -147,8 +148,8 @@ select{background:#fff;border:1px solid #d0d5e8;color:#1e2640;padding:6px 10px;b
 <script type="text/x-ac-after-storage" src="shared/hra-auto-sync.js?v=49"></script>
 <!-- v58 Attendance Telegram compact non-zero leave display -->
 <script src="shared/hra-report.js?v=2" defer></script>
-<script src="shared/att-tg.js?v=14"></script>
-<script src="shared/att-kn.js?v=2" defer></script>
+<script src="shared/att-tg.js?v=15"></script>
+<script src="shared/att-kn.js?v=3" defer></script>
 <script src="shared/period-list.js?v=2"></script>
 <script src="https://saintdou-weng.github.io/PSJERP/vrt-sticky-col-v1.js?v=20261210.5" defer data-vsc="1"></script>
 <link rel="icon" type="image/svg+xml" href="psj-w-brand.svg?v=20261220.1">
@@ -730,7 +731,28 @@ function updateSyncBadge(attLocal,attCloud,sewLocal,sewCloud){
 }
 
 // ── calc ──
-function calc(r){const ttl=r.m+r.f,absent=r.al+r.pl+r.sl+r.np+r.bus+r.fl+r.ml,report=ttl-r.resign+r.join+r.ti-r.to,rate=r.att>0&&report>0?r.att/report:null;return{ttl,absent,report,rate};}
+/* 2027-01-01 Paul：停工分「全停／半停」；停工那天只標示，不能用全部人數去算出勤率。
+   判定在 shared/att-tg.js（頁面、Telegram 摘要共用）：生產部門上班 ≤5%＝全停，其餘有停工＝半停。
+   calc().rate 停工時＝null、kind＝full/half/off；ra／rr＝算出勤率用的分子分母，期間平均一律用 ra÷rr（停工日自動不算）。 */
+let SD_CACHE=new Map(),SD_REV=null;
+function sdDay(d){if(!d||!window.HRAAttTg||!HRAAttTg.dayKind)return{k:null,ni:false};if(SD_REV!==DATA_REV){SD_CACHE=new Map();SD_REV=DATA_REV;}let x=SD_CACHE.get(d);if(!x){const rs=rowsForDate(d);x={k:HRAAttTg.dayKind(rs,d),ni:HRAAttTg.noIdleDay(rs)};SD_CACHE.set(d,x);}return x;}
+function calc(r){const ttl=r.m+r.f,absent=r.al+r.pl+r.sl+r.np+r.bus+r.fl+r.ml,report=ttl-r.resign+r.join+r.ti-r.to,sd=sdDay(r.date),p=sd.k?HRAAttTg.rateParts(r,sd.k,sd.ni):{k:null,a:Number(r.att)||0,r:report},rate=p.a>0&&p.r>0?p.a/p.r:null;return{ttl,absent,report,rate,kind:p.k,ra:p.a,rr:p.r};}
+function sdName(k){return k==='full'?T('全停','Full shutdown','ផ្អាកទាំងស្រុង'):k==='half'?T('半停','Partial shutdown','ផ្អាកមួយផ្នែក'):k==='off'?T('放假','Closed','បិទ'):'—';}
+function sdChip(k){const c={full:['#ffe4e6','#be123c'],half:['#fef3c7','#92400e'],off:['#e2e8f0','#475569']}[k];return c?`<span class="sd-chip" style="background:${c[0]}!important;color:${c[1]}!important">⏸ ${sdName(k)}</span>`:'—';}
+/* 期間的停工天數：考勤表有的日子照當天判定，沒有考勤表的停工日（例如 2026-07-04）用停工登記補 */
+function sdCount(dates,grain,key){const c={full:0,half:0,off:0};const seen=new Set(dates);dates.forEach(d=>{const k=sdDay(d).k;if(k)c[k]++;});
+  let a='',b='';if(grain==='month'&&key){a=key+'-01';b=key+'-31';}else if(grain==='year'&&key){a=key+'-01-01';b=key+'-12-31';}else if(grain==='week'&&key){a=key;const e=new Date(key+'T00:00:00Z');e.setUTCDate(e.getUTCDate()+6);b=e.toISOString().slice(0,10);}
+  if(a&&window.HRAAttTg&&HRAAttTg.regKind)for(const e=new Date(a.slice(0,10)+'T00:00:00Z');;e.setUTCDate(e.getUTCDate()+1)){const d=e.toISOString().slice(0,10);if(d>b||(grain==='month'&&d.slice(0,7)!==key)||(grain==='year'&&d.slice(0,4)!==key))break;if(!seen.has(d)){const k=HRAAttTg.regKind(d);if(k)c[k]++;}}
+  return c;}
+function sdNote(c){const o=[];if(c.full)o.push(sdName('full')+' '+c.full);if(c.half)o.push(sdName('half')+' '+c.half);if(c.off)o.push(sdName('off')+' '+c.off);return o.length?'⏸ '+T('不含','excl.','មិនរាប់')+' '+o.join('・')+' '+T('天','days','ថ្ងៃ'):'';}
+function sdMix(c){return c.half?'half':c.full?'full':c.off?'off':null;}
+function sRate(s){return s&&s.rr>0?s.ra/s.rr:null;}
+function sTxt(s,d){const r=sRate(s);return r!=null?(r*100).toFixed(d==null?1:d)+'%':sdName(sdMix(s.kc||{}));}
+function sBadge(s){const r=sRate(s);return r!=null?rateBadge(r):sdChip(sdMix(s.kc||{}));}
+/* 之後在 HRA-PAY 停工頁新登記的停工也認得（同一個瀏覽器有開過才讀得到；只讀、不建立資料庫） */
+(async()=>{try{if(!indexedDB.databases||!(await indexedDB.databases()).some(x=>x.name==='ac_hra_shutdown'))return;const db=await new Promise((ok,no)=>{const q=indexedDB.open('ac_hra_shutdown');q.onupgradeneeded=()=>{q.transaction.abort();};q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error);});if(!db.objectStoreNames.contains('events')){db.close();return;}
+  const v=await new Promise(ok=>{const q=db.transaction('events').objectStore('events').get('all');q.onsuccess=()=>ok(q.result);q.onerror=()=>ok(null);});db.close();
+  const l=((v&&v.events)||[]).filter(e=>e.start).map(e=>[String(e.start).slice(0,10),String(e.end||e.start).slice(0,10),(+e.lineRatio||0)>=.999?'full':'half']);if(l.length&&window.HRAAttTg&&HRAAttTg.addStops){HRAAttTg.addStops(l);SD_REV=null;}}catch(e){console.warn('[shutdown list]',e);}})();
 function allDates(){return[...ensureDataIndex().dates];}
 function allMonths(){return[...ensureDataIndex().months];}
 function grandForDate(d){return ensureDataIndex().grandByDate.get(d);}
@@ -877,7 +899,7 @@ function navYear(d){nav('ysel',d);renderYearly();}
 
 // ═══════ KPI BUILDER ═══════
 function kpiHtml(label,value,sub,cls){return`<div class="kpi ${cls||''}"><div class="kpi-n">${value}</div><div class="kpi-l">${label}</div>${sub?'<div class="kpi-sub">'+sub+'</div>':''}</div>`;}
-function rateClass(r){return r>=0.92?'good':r>=0.85?'warn':'bad';}
+function rateClass(r){if(r==null)return'';return r>=0.92?'good':r>=0.85?'warn':'bad';}
 function rateBadge(r){if(r==null)return'—';const p=(r*100).toFixed(1)+'%';return`<span class="badge ${r>=0.92?'bg':r>=0.85?'bw':'bb'}">${p}</span>`;}
 
 
@@ -932,7 +954,7 @@ function renderDaily(){
   const _sw=sewStats(d);
   document.getElementById('dayKpi').innerHTML=
     kpiHtml(T('在職人數','Headcount','បុគ្គលិក'),ttl,g?`M:${g.m} F:${g.f}`+(_sw.avgHC>0?` | ${T('車縫','Sewing','ដេរ')}:${_sw.avgHC}`:''):'')+
-    kpiHtml(T('出勤率','Attendance Rate','អត្រាវត្តមាន'),rate!=null?(rate*100).toFixed(1)+'%':'—',`${T('出勤','Attendance','វត្តមាន')}:${att}`,rateClass(rate||0))+
+    kpiHtml(T('出勤率','Attendance Rate','អត្រាវត្តមាន'),rate!=null?(rate*100).toFixed(1)+'%':sdName(c&&c.kind),`${T('出勤','Attendance','វត្តមាន')}:${att}${g&&g.idle>0?' | '+T('停工','Shutdown','ផ្អាក')+':'+g.idle:''}`,c&&c.kind&&c.kind!=='off'?'warn':rateClass(rate))+
     kpiHtml(T('缺勤','Absence','អវត្តមាន'),absent,`ML:${g?g.ml:0}`+(_sw.absSum>0?` ${T('車縫','Sewing','ដេរ')}:${_sw.absSum}`:''))+
     kpiHtml(T('新進','Join','ចូលថ្មី'),g?g.join:0,_sw.joinSum>0?`${T('車縫','Sewing','ដេរ')}:${_sw.joinSum}`:'')+
     kpiHtml(T('離職','Resign','លាឈប់'),g?g.resign:0,(g&&ttl>0?T('流失率:','Turnover:','អត្រាចាកចេញ:')+(g.resign/ttl*100).toFixed(2)+'%':'')+(_sw.resignSum>0?` ${T('車縫','Sewing','ដេរ')}:`+_sw.resignSum:''))+
@@ -951,7 +973,7 @@ function renderDaily(){
   const zh=LANG==='zh';
   const deptSubs=subtotalsForDate(d).filter(r=>r.dept&&(r.m+r.f)>0);
   if(deptSubs.length){
-    mk('cDeptRate',{type:'bar',data:{labels:deptSubs.map(r=>(r.sect||r.dept||'').replace(/小計|subtotal/gi,'').trim()||r.dept),datasets:[{label:T('出勤率%','Attendance Rate%','អត្រាវត្តមាន%'),data:deptSubs.map(r=>{const c=calc(r);return c.rate!=null?(c.rate*100).toFixed(1):0;}),backgroundColor:deptSubs.map(r=>{const c=calc(r);return c.rate>=0.92?'#10b981':c.rate>=0.85?'#f59e0b':'#ef4444';}),borderRadius:4}]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{min:70,max:105,ticks:{callback:v=>v+'%'}}}}});
+    mk('cDeptRate',{type:'bar',data:{labels:deptSubs.map(r=>{const k=calc(r).kind;return((r.sect||r.dept||'').replace(/小計|subtotal/gi,'').trim()||r.dept)+(k?' ⏸'+sdName(k):'');}),datasets:[{label:T('出勤率%','Attendance Rate%','អត្រាវត្តមាន%'),data:deptSubs.map(r=>{const c=calc(r);return c.rate!=null?(c.rate*100).toFixed(1):null;}),backgroundColor:deptSubs.map(r=>{const c=calc(r);return c.rate>=0.92?'#10b981':c.rate>=0.85?'#f59e0b':'#ef4444';}),borderRadius:4}]},options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{min:70,max:105,ticks:{callback:v=>v+'%'}}}}});
   }
 
   // Table
@@ -968,9 +990,10 @@ function renderWeekly(){
   if(!grands.length){document.getElementById('weekKpi').innerHTML=`<div style="color:#8b95b8">${zh?'本週無資料':'No data this week'}</div>`;return;}
 
   // Weighted avg rate
-  const totalRep=grands.reduce((s,g)=>{const c=calc(g);return s+c.report;},0);
+  const totalRep=grands.reduce((s,g)=>s+calc(g).rr,0),rateAtt=grands.reduce((s,g)=>s+calc(g).ra,0);
   const totalAtt=grands.reduce((s,g)=>s+g.att,0);
-  const avgRate=totalRep>0?totalAtt/totalRep:null;
+  const avgRate=totalRep>0?rateAtt/totalRep:null;
+  const sdC=sdCount(dates,'week',wk);
   const totalJoin=grands.reduce((s,g)=>s+g.join,0);
   const totalResign=grands.reduce((s,g)=>s+g.resign,0);
   const avgTtl=Math.round(grands.reduce((s,g)=>s+(g.m+g.f),0)/grands.length);
@@ -979,13 +1002,13 @@ function renderWeekly(){
   const _swWpct=avgTtl>0?Math.round(_swW.avgHC/avgTtl*100):0;
   document.getElementById('weekKpi').innerHTML=
     kpiHtml(T('平均在職','Average Headcount','បុគ្គលិកមធ្យម'),avgTtl,`${dates.length} ${T('天','days','ថ្ងៃ')} | ${T('車縫','Sewing','ដេរ')}:${_swW.avgHC} (${_swWpct}%)`)+
-    kpiHtml(T('加權出勤率','Weighted Attendance Rate','អត្រាវត្តមាន'),avgRate!=null?(avgRate*100).toFixed(1)+'%':'—',`${T('總出勤','Total Attendance','វត្តមានសរុប')}:${totalAtt}`,rateClass(avgRate||0))+
+    kpiHtml(T('加權出勤率','Weighted Attendance Rate','អត្រាវត្តមាន'),avgRate!=null?(avgRate*100).toFixed(1)+'%':sdName(sdMix(sdC)),`${T('總出勤','Total Attendance','វត្តមានសរុប')}:${totalAtt}${sdNote(sdC)?' | '+sdNote(sdC):''}`,rateClass(avgRate))+
     kpiHtml(T('總新進','Total Join','ចូលថ្មីសរុប'),totalJoin,_swW.joinSum>0?`${T('車縫','Sewing','ដេរ')}:${_swW.joinSum}`:'',totalJoin>0?'good':'')+
     kpiHtml(T('總離職','Total Resign','លាឈប់សរុប'),totalResign,_swW.resignSum>0?`${T('車縫','Sewing','ដេរ')}:${_swW.resignSum}`:'',totalResign>0?'bad':'')+
     kpiHtml(T('平均流失率','Average Turnover','អត្រាចាកចេញ'),avgTtl>0?(totalResign/avgTtl*100).toFixed(2)+'%':'—')+mixKpis(dates);
 
   // Trend
-  mk('cWeekTrend',{type:'line',data:{labels:dates.map(d=>d.slice(5)),datasets:[{label:T('出勤率%','Attendance Rate%','អត្រាវត្តមាន%'),data:grands.map(g=>{const c=calc(g);return c.rate!=null?(c.rate*100).toFixed(1):null;}),borderColor:'#1a6e5c',backgroundColor:'rgba(26,110,92,.08)',tension:.4,fill:true,pointRadius:5,pointBackgroundColor:'#1a6e5c'}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{min:80,max:102,ticks:{callback:v=>v+'%'}},x:{ticks:{font:{size:10}}}}}});
+  mk('cWeekTrend',{type:'line',data:{labels:dates.map(d=>{const k=sdDay(d).k;return k?[d.slice(5),sdName(k)]:d.slice(5);}),datasets:[{label:T('出勤率%','Attendance Rate%','អត្រាវត្តមាន%'),data:grands.map(g=>{const c=calc(g);return c.rate!=null?(c.rate*100).toFixed(1):null;}),borderColor:'#1a6e5c',backgroundColor:'rgba(26,110,92,.08)',tension:.4,fill:true,pointRadius:5,pointBackgroundColor:'#1a6e5c'}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{y:{min:80,max:102,ticks:{callback:v=>v+'%'}},x:{ticks:{font:{size:10}}}}}});
 
   // Join vs Resign
   mk('cWeekJR',{type:'bar',data:{labels:dates.map(d=>d.slice(8)),datasets:[{label:T('新進','Join','ចូលថ្មី'),data:grands.map(g=>g.join),backgroundColor:'rgba(16,185,129,.7)',borderRadius:4},{label:T('離職','Resign','លាឈប់'),data:grands.map(g=>-g.resign),backgroundColor:'rgba(239,68,68,.7)',borderRadius:4}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{display:true,labels:{font:{size:10}}}},scales:{y:{ticks:{callback:v=>Math.abs(v)}}}}});
@@ -1005,9 +1028,10 @@ function renderMonthly(){
   renderAttendancePeriodList();
   if(!grands.length){document.getElementById('monthKpi').innerHTML=`<div style="color:#8b95b8">${T('本月無資料','No data this month','មិនមានទិន្នន័យក្នុងខែនេះ')}</div>`;return;}
 
-  const totalRep=grands.reduce((s,g)=>{const c=calc(g);return s+c.report;},0);
+  const totalRep=grands.reduce((s,g)=>s+calc(g).rr,0),rateAtt=grands.reduce((s,g)=>s+calc(g).ra,0);
   const totalAtt=grands.reduce((s,g)=>s+g.att,0);
-  const avgRate=totalRep>0?totalAtt/totalRep:null;
+  const avgRate=totalRep>0?rateAtt/totalRep:null;
+  const sdC=sdCount(dates,'month',m);
   const totalJoin=grands.reduce((s,g)=>s+g.join,0);
   const totalResign=grands.reduce((s,g)=>s+g.resign,0);
   const avgTtl=Math.round(grands.reduce((s,g)=>s+(g.m+g.f),0)/grands.length);
@@ -1017,13 +1041,13 @@ function renderMonthly(){
   const _swMpct=avgTtl>0?Math.round(_swM.avgHC/avgTtl*100):0;
   document.getElementById('monthKpi').innerHTML=
     kpiHtml(T('平均在職','Average Headcount','បុគ្គលិកមធ្យម'),avgTtl,`${dates.length} ${T('天','days','ថ្ងៃ')} | ${T('車縫','Sewing','ដេរ')}:${_swM.avgHC} (${_swMpct}%)`)+
-    kpiHtml(T('加權出勤率','Weighted Attendance Rate','អត្រាវត្តមាន'),avgRate!=null?(avgRate*100).toFixed(1)+'%':'—','',rateClass(avgRate||0))+
+    kpiHtml(T('加權出勤率','Weighted Attendance Rate','អត្រាវត្តមាន'),avgRate!=null?(avgRate*100).toFixed(1)+'%':sdName(sdMix(sdC)),sdNote(sdC),rateClass(avgRate))+
     kpiHtml(T('總新進','Total Join','ចូលថ្មីសរុប'),totalJoin,_swM.joinSum>0?`${T('車縫','Sewing','ដេរ')}:${_swM.joinSum}`:'')+
     kpiHtml(T('總離職','Total Resign','លាឈប់សរុប'),totalResign,_swM.resignSum>0?`${T('車縫','Sewing','ដេរ')}:${_swM.resignSum}`:'',totalResign>0?'bad':'')+
     kpiHtml(T('月均流失率','Average Monthly Turnover','អត្រាចាកចេញ'),avgTurnover+'%')+mixKpis(dates);
 
   // Daily rate trend
-  mk('cMonthTrend',{type:'line',data:{labels:dates.map(d=>d.slice(8)),datasets:[{label:T('出勤率%','Attendance Rate%','អត្រាវត្តមាន%'),data:grands.map(g=>{const c=calc(g);return c.rate!=null?(c.rate*100).toFixed(1):null;}),borderColor:'#1a6e5c',tension:.3,fill:true,backgroundColor:'rgba(26,110,92,.06)',pointRadius:4,pointBackgroundColor:'#1a6e5c'},{label:T('目標92%','Target 92%','គោលដៅ 92%'),data:dates.map(()=>92),borderColor:'#ef4444',borderDash:[5,3],pointRadius:0,borderWidth:1.5}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{font:{size:10}}}},scales:{y:{min:80,max:102,ticks:{callback:v=>v+'%'}},x:{ticks:{font:{size:10}}}}}});
+  mk('cMonthTrend',{type:'line',data:{labels:dates.map(d=>{const k=sdDay(d).k;return k?[d.slice(8),sdName(k)]:d.slice(8);}),datasets:[{label:T('出勤率%','Attendance Rate%','អត្រាវត្តមាន%'),data:grands.map(g=>{const c=calc(g);return c.rate!=null?(c.rate*100).toFixed(1):null;}),borderColor:'#1a6e5c',tension:.3,fill:true,backgroundColor:'rgba(26,110,92,.06)',pointRadius:4,pointBackgroundColor:'#1a6e5c'},{label:T('目標92%','Target 92%','គោលដៅ 92%'),data:dates.map(()=>92),borderColor:'#ef4444',borderDash:[5,3],pointRadius:0,borderWidth:1.5}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{font:{size:10}}}},scales:{y:{min:80,max:102,ticks:{callback:v=>v+'%'}},x:{ticks:{font:{size:10}}}}}});
 
   // Headcount
   mk('cMonthHead',{type:'line',data:{labels:dates.map(d=>d.slice(8)),datasets:[{label:T('在職','Headcount','បុគ្គលិក'),data:grands.map(g=>g.m+g.f),borderColor:'#3b82f6',fill:true,backgroundColor:'rgba(59,130,246,.08)',tension:.3,pointRadius:3},{label:T('出勤','Attendance','វត្តមាន'),data:grands.map(g=>g.att),borderColor:'#10b981',tension:.3,pointRadius:3,borderDash:[4,3]}]},options:{responsive:true,maintainAspectRatio:false,plugins:{legend:{labels:{font:{size:10}}}},scales:{y:{beginAtZero:false}}}});
@@ -1036,7 +1060,7 @@ function renderMonthly(){
 function attendancePeriodMetrics(grain,key){
   const dates=periodDates(grain,key);
   const grands=dates.map(grandForDate).filter(Boolean);
-  const reports=grands.reduce((sum,g)=>sum+calc(g).report,0);
+  const reports=grands.reduce((sum,g)=>sum+calc(g).rr,0),rateAtt=grands.reduce((sum,g)=>sum+calc(g).ra,0),sd=sdCount(dates,grain,key);
   const attendance=grands.reduce((sum,g)=>sum+(g.att||0),0);
   const absence=grands.reduce((sum,g)=>sum+calc(g).absent,0);
   const join=grands.reduce((sum,g)=>sum+(g.join||0),0);
@@ -1045,7 +1069,7 @@ function attendancePeriodMetrics(grain,key){
   const avgAttendance=grands.length?attendance/grands.length:0;
   return{
     key,days:grands.length,avgHC,avgAttendance,
-    rate:reports>0?attendance/reports:null,
+    rate:reports>0?rateAtt/reports:null,sd,rateText:reports>0&&rateAtt>0?(rateAtt/reports*100).toFixed(1)+'%':sdName(sdMix(sd)),
     absence,join,resign,
     turnover:avgHC>0?resign/avgHC:null
   };
@@ -1072,11 +1096,11 @@ function renderAttendancePeriodList(){
   const chips='<div class="segmented tf-keep" style="margin:0 0 8px;flex-wrap:wrap">'+ATT_METRICS.map(m=>`<button type="button" class="${m[0]===mk0?'on':''}" onclick="setAttendanceListMetric('${m[0]}')">${T(m[1],m[2],m[3])}</button>`).join('')+'</div>';
   if(!window.ACPL||!keys.length){box.innerHTML=chips+`<div style="color:#8b95b8;font-size:12px;padding:8px">${T('尚無期間資料','No period data','មិនមានទិន្នន័យ')}</div>`;return;}
   const rows=keys.map(key=>{const x=attendancePeriodMetrics(ATT_LIST_GRAIN,key),v=attMetricVal(x,mk0);
-    return {k:key,v:v,sub:x.days+' '+T('天','days','ថ្ងៃ'),color:mk0==='rate'?(x.rate==null?'#94a3b8':x.rate>=.92?'#10b981':x.rate>=.88?'#f59e0b':'#ef4444'):M[4]};});
+    return {k:key,v:v,sub:x.days+' '+T('天','days','ថ្ងៃ')+(mk0==='rate'&&sdNote(x.sd)?' '+sdNote(x.sd):''),color:mk0==='rate'?(x.rate==null?'#94a3b8':x.rate>=.92?'#10b981':x.rate>=.88?'#f59e0b':'#ef4444'):M[4]};});
   let html=ACPL.list({rows:rows,cur:active,head:T(M[1],M[2],M[3]),subHead:T('有資料天數','Days','ថ្ងៃ'),fn:'attPeriodCard',arg:ATT_LIST_GRAIN,color:M[4],period:T('期間','Period','រយៈពេល'),chart:T('圖表','Chart','ក្រាហ្វ')});
   if(mk0==='rate')html=html.replace(/(<td class="acpl-v"[^>]*>)([\d,]+)(<)/g,(a,b,c,d)=>b+c+'%'+d);
   box.innerHTML=chips+html;
-  if(mk0==='rate'){box.querySelectorAll('tr.acpl-r').forEach((tr,i)=>{const x=attendancePeriodMetrics(ATT_LIST_GRAIN,rows[i].k),td=tr.querySelector('.acpl-v');if(td)td.textContent=x.rate==null?'—':(x.rate*100).toFixed(1)+'%';});}
+  if(mk0==='rate'){box.querySelectorAll('tr.acpl-r').forEach((tr,i)=>{const x=attendancePeriodMetrics(ATT_LIST_GRAIN,rows[i].k),td=tr.querySelector('.acpl-v');if(td)td.textContent=x.rateText;});}
 }
 /* 組別名稱整理：LINE3／L3／Line 3 都算 LINE3；其他（Cutting、QC、中文部門）照原名 */
 function attGrp(s){let n=String(s||'').trim();if(!n)return '—';const u=n.toUpperCase().replace(/[\s\u3000]+/g,'');let m=u.match(/^(?:SEWING)?(?:LINE|L)0*(\d{1,2})$/);if(m)return 'LINE'+(+m[1]);return n;}
@@ -1124,11 +1148,11 @@ function attPeriodCard(grain,key){
     const dates=periodDates(grain,key),x=attendancePeriodMetrics(grain,key),sects=aggregateSections(dates),mk0=ATT_LIST_METRIC,M=ATT_METRICS.find(m=>m[0]===mk0)||ATT_METRICS[0];
     let hold=document.getElementById('att-hold');if(!hold){hold=document.createElement('div');hold.id='att-hold';hold.style.cssText='position:absolute;left:-99999px;top:0;width:1100px;pointer-events:none';document.body.appendChild(hold);}
     const H=[T('組別','Section','ផ្នែក'),T('部門','Department','នាយកដ្ឋាន'),T('平均在職','Avg headcount','បុគ្គលិកមធ្យម'),T('出勤率','Attendance rate','អត្រាវត្តមាន'),T('應出勤人日','Report man-days','គួរមក'),T('出勤人日','Attended man-days','បានមក'),T('缺勤人次','Absence','អវត្តមាន'),'AL','PL','SL','NP','ML',T('新進','Join','ចូលថ្មី'),T('離職','Resign','លាឈប់')];
-    hold.innerHTML='<table data-keynote="off"><thead><tr>'+H.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+sects.map(s=>{const r=s.report>0?(s.att/s.report*100).toFixed(1)+'%':'—';
+    hold.innerHTML='<table data-keynote="off"><thead><tr>'+H.map(h=>'<th>'+h+'</th>').join('')+'</tr></thead><tbody>'+sects.map(s=>{const r=sTxt(s);
       return '<tr>'+[s.name,s.dept,s.days?Math.round(s.ttl/s.days):0,r,s.report,s.att,s.absent,s.al,s.pl,s.sl,s.np,s.ml,s.join,s.resign].map(v=>'<td>'+String(v==null?'':v).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]))+'</td>').join('')+'</tr>';}).join('')+'</tbody></table>';
     const trs=[...hold.querySelectorAll('tbody tr')];
-    const items=sects.map((s,i)=>{const rate=s.report>0?s.att/s.report:null;let v,text,color=M[4];
-      if(mk0==='rate'){v=rate==null?0:rate*100;text=rate==null?'—':(rate*100).toFixed(1)+'%';color=rate==null?'#94a3b8':rate>=.92?'#10b981':rate>=.88?'#f59e0b':'#ef4444';}
+    const items=sects.map((s,i)=>{const rate=sRate(s);let v,text,color=M[4];
+      if(mk0==='rate'){v=rate==null?0:rate*100;text=sTxt(s);color=rate==null?'#94a3b8':rate>=.92?'#10b981':rate>=.88?'#f59e0b':'#ef4444';}
       else if(mk0==='hc'){v=s.days?Math.round(s.ttl/s.days):0;text=String(v);}
       else if(mk0==='abs'){v=s.absent;text=String(v);}else if(mk0==='join'){v=s.join;text=String(v);}else{v=s.resign;text=String(v);}
       return {k:s.name,v:v,text:text,color:color,rows:[trs[i]]};}).filter(it=>mk0==='rate'||mk0==='hc'||it.v>0).sort((a,b)=>mk0==='rate'?a.v-b.v:b.v-a.v);
@@ -1138,9 +1162,9 @@ function attPeriodCard(grain,key){
     if(mv.r.length)mvItems.push({k:'🔴 '+T('離職','Resigned','លាឈប់'),v:mv.r.length,text:mv.r.length+' '+T('人','ppl','នាក់'),color:'#f43f5e',rows:mv.r});
     /* 依部門／組別（用入離職資料原本的名稱，例如 LINE3、Cutting）：點一條只看那一組這一期入離職的人 */
     Object.keys(mv.byDept).sort((a,b)=>(mv.byDept[b].j.length+mv.byDept[b].r.length)-(mv.byDept[a].j.length+mv.byDept[a].r.length)).forEach(d=>{const g=mv.byDept[d];mvDept.push({k:d,v:g.j.length+g.r.length,text:T('入','In','ចូល')+' '+g.j.length+' · '+T('離','Out','ចេញ')+' '+g.r.length,color:'#6366f1',rows:g.j.concat(g.r)});});
-    const tot=mk0==='rate'?(x.rate==null?'—':(x.rate*100).toFixed(1)+'%'):String(attMetricVal(x,mk0));
+    const tot=mk0==='rate'?x.rateText:String(attMetricVal(x,mk0));
     window.acKeynoteBars({title:key+' · '+T(M[1],M[2],M[3])+' '+tot,icon:'🕐',chips:[x.days+' '+T('天有資料','days of data','ថ្ងៃ')],tab:T('各組','By section','តាមផ្នែក'),
-      nums:[{icon:'👥',label:T('平均在職','Avg headcount','បុគ្គលិកមធ្យម'),value:String(Math.round(x.avgHC))},{icon:'✅',label:T('出勤率','Attendance rate','អត្រាវត្តមាន'),value:x.rate==null?'—':(x.rate*100).toFixed(1)+'%'}],
+      nums:[{icon:'👥',label:T('平均在職','Avg headcount','បុគ្គលិកមធ្យម'),value:String(Math.round(x.avgHC))},{icon:'✅',label:T('出勤率','Attendance rate','អត្រាវត្តមាន'),value:x.rateText}],
       blocks:[{label:T('各組的','By section — ','តាមផ្នែក — ')+T(M[1],M[2],M[3])+(mk0==='rate'?T('（低的在上）',' (lowest first)',''):'')+' · '+T('點一條看那一組的明細','tap a bar for details','ចុចដើម្បីមើល'),items:items,total:tot,totalLabel:mk0==='rate'||mk0==='hc'?T('全廠','Factory','រោងចក្រ'):T('合計','Total','សរុប')}].concat(mvItems.length?[{label:T('這一期入職／離職的人 · 點了看名單','Joined / resigned this period · tap for the list','ចូល / ចេញ'),items:mvItems}]:[]).concat(mvDept.length?[{label:T('入離職依部門／組別 · 點一組看那一組的人','Joined / resigned by department · tap a group','តាមផ្នែក'),items:mvDept}]:[])});
   }catch(e){console.error(e);}
 }
@@ -1184,7 +1208,7 @@ function renderDept(){
   let items=aggregateSections(dates);
   if(query)items=items.filter(s=>(s.dept+' '+s.name).toLowerCase().includes(query));
   items.sort((a,b)=>{
-    const ar=a.report>0?a.att/a.report:2,br=b.report>0?b.att/b.report:2;
+    const ar=sRate(a)??2,br=sRate(b)??2;
     return ar-br||b.report-a.report;
   });
   const el=document.getElementById('deptCards');
@@ -1195,14 +1219,14 @@ function renderDept(){
     return;
   }
   el.innerHTML=items.slice(0,18).map(s=>{
-    const rate=s.report>0?s.att/s.report:null;
-    const rateP=rate!=null?(rate*100).toFixed(1):'—';
+    const rate=sRate(s);
+    const rateP=sTxt(s);
     const ratePct=rate!=null?Math.min(rate*100,100):0;
     const avgHC=s.days?Math.round(s.ttl/s.days):0;
     const avgAtt=s.days?Math.round(s.att/s.days):0;
     return`<div class="card" style="margin-bottom:10px">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-        <div><b>${s.name}</b>${s.dept&&s.dept!==s.name?`<div style="font-size:9px;color:#8b95b8;margin-top:2px">${s.dept}</div>`:''}</div>${rateBadge(rate)}
+        <div><b>${s.name}</b>${s.dept&&s.dept!==s.name?`<div style="font-size:9px;color:#8b95b8;margin-top:2px">${s.dept}</div>`:''}</div>${sBadge(s)}
       </div>
       <div style="display:grid;grid-template-columns:repeat(6,1fr);gap:6px;text-align:center;font-size:10px;color:#6b7a9e;margin-bottom:8px">
         <div>👥<br><b style="font-size:14px;color:#1e2640">${avgHC}</b><br>${T('均在職','Avg HC','បុគ្គលិក')}</div>
@@ -1215,18 +1239,18 @@ function renderDept(){
       <div style="display:flex;align-items:center;gap:8px;font-size:10px;color:#6b7a9e">
         <span>${T('出勤率','Rate','អត្រាវត្តមាន')}</span>
         <div style="flex:1;height:8px;background:#e2e6f0;border-radius:4px;overflow:hidden">
-          <div style="height:100%;width:${ratePct}%;background:${rate>=0.92?'#10b981':rate>=0.85?'#f59e0b':'#ef4444'};border-radius:4px"></div>
+          <div style="height:100%;width:${ratePct}%;background:${rate==null?'#94a3b8':rate>=0.92?'#10b981':rate>=0.85?'#f59e0b':'#ef4444'};border-radius:4px"></div>
         </div>
-        <span style="font-weight:700;color:${rate>=0.92?'#10b981':rate>=0.85?'#f59e0b':'#ef4444'}">${rateP}${rateP==='—'?'':'%'}</span>
+        <span style="font-weight:700;color:${rate==null?'#92400e':rate>=0.92?'#10b981':rate>=0.85?'#f59e0b':'#ef4444'}">${rateP}</span>
       </div>
     </div>`;}).join('');
 
   document.getElementById('deptSummaryBody').innerHTML=items.map(s=>{
-    const rate=s.report>0?s.att/s.report:null;
+    const rate=sRate(s);
     const label=s.dept&&s.dept!==s.name?s.dept+' / '+s.name:s.name;
     return`<tr><td style="text-align:left"><b>${label}</b></td>
       <td>${s.days?Math.round(s.ttl/s.days):0}</td><td>${s.days?Math.round(s.att/s.days):0}</td>
-      <td>${rateBadge(rate)}</td><td>${s.al}</td><td>${s.np}</td><td>${s.ml}</td><td>${s.join}</td><td>${s.resign}</td></tr>`;
+      <td>${sBadge(s)}</td><td>${s.al}</td><td>${s.np}</td><td>${s.ml}</td><td>${s.join}</td><td>${s.resign}</td></tr>`;
   }).join('');
 
   const genderBox=document.getElementById('genderBars');
@@ -1252,8 +1276,8 @@ function renderDept(){
     const chartItems=items.slice(0,24);
     const chartCanvas=document.getElementById('cDeptCompare');if(chartCanvas?.parentElement)chartCanvas.parentElement.style.height=Math.max(230,chartItems.length*28+44)+'px';
     mk('cDeptCompare',{type:'bar',data:{
-      labels:chartItems.map(s=>s.name.length>14?s.name.slice(0,14)+'…':s.name),
-      datasets:[{label:T('出勤率%','Attendance Rate%','អត្រាវត្តមាន%'),data:chartItems.map(s=>s.report>0?+(s.att/s.report*100).toFixed(1):0),backgroundColor:chartItems.map(s=>{const r=s.report?s.att/s.report:0;return r>=.92?'#10b981':r>=.85?'#f59e0b':'#ef4444'}),borderRadius:3}]
+      labels:chartItems.map(s=>(s.name.length>14?s.name.slice(0,14)+'…':s.name)+(sRate(s)==null?' ⏸'+sTxt(s):'')),
+      datasets:[{label:T('出勤率%','Attendance Rate%','អត្រាវត្តមាន%'),data:chartItems.map(s=>sRate(s)!=null?+(sRate(s)*100).toFixed(1):null),backgroundColor:chartItems.map(s=>{const r=sRate(s)||0;return r>=.92?'#10b981':r>=.85?'#f59e0b':'#ef4444'}),borderRadius:3}]
     },options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,plugins:{legend:{display:false}},scales:{x:{min:0,max:100,ticks:{callback:v=>v+'%'}},y:{ticks:{autoSkip:false}}}}});
   }
 }
@@ -1265,8 +1289,8 @@ function renderRecords(){
   let html='<table class="dtbl"><thead><tr><th>Date</th><th>Dept.</th><th>Section</th><th>Group/Title</th><th>M</th><th>F</th><th>TTL</th><th>Att.</th><th>Rate%</th><th>Type</th></tr></thead><tbody>';
   // Show latest 500 rows
   const show=dates.slice(0,5).flatMap(rowsForDate).slice(0,500);
-  show.forEach(r=>{const c=calc(r);const rc=c.rate!=null?(c.rate*100).toFixed(1)+'%':'—';const cls=r.isGrand?'grand':r.isSubtotal?'sub':'';
-    html+=`<tr class="${cls}"><td>${r.date}</td><td class="dept-cell">${r.dept}</td><td class="sect-cell">${r.sect}</td><td class="line-cell">${r.line}</td><td>${r.m}</td><td>${r.f}</td><td>${c.ttl}</td><td>${r.att}</td><td class="${c.rate>=0.92?'rg':c.rate>=0.85?'rw':'rb'}">${rc}</td><td>${r.isGrand?'<span class="badge bg">Grand</span>':r.isSubtotal?'<span class="badge bi">Sub</span>':''}</td></tr>`;});
+  show.forEach(r=>{const c=calc(r);const rc=c.rate!=null?(c.rate*100).toFixed(1)+'%':c.kind?sdChip(c.kind):'—';const cls=r.isGrand?'grand':r.isSubtotal?'sub':'';
+    html+=`<tr class="${cls}"><td>${r.date}</td><td class="dept-cell">${r.dept}</td><td class="sect-cell">${r.sect}</td><td class="line-cell">${r.line}</td><td>${r.m}</td><td>${r.f}</td><td>${c.ttl}</td><td>${r.att}</td><td class="${c.rate==null?'':c.rate>=0.92?'rg':c.rate>=0.85?'rw':'rb'}">${rc}</td><td>${r.isGrand?'<span class="badge bg">Grand</span>':r.isSubtotal?'<span class="badge bi">Sub</span>':''}</td></tr>`;});
   html+='</tbody></table>';document.getElementById('recTable').innerHTML=html;
 }
 
@@ -1293,7 +1317,7 @@ function renderAttTable(rows,date,containerId){
   <tr><th>M</th><th>F</th><th>TTL</th></tr></thead><tbody>`;
   const n=v=>Number(v)||0;
   rows.forEach(r=>{
-    const c=calc(r),rc=c.rate===null?'':c.rate>=0.92?'rg':c.rate>=0.85?'rw':'rb',rs=c.rate===null?'—':(c.rate*100).toFixed(1)+'%';
+    const c=calc(r),rc=c.rate===null?'':c.rate>=0.92?'rg':c.rate>=0.85?'rw':'rb',rs=c.rate===null?(c.kind?sdChip(c.kind):'—'):(c.rate*100).toFixed(1)+'%';
     const cl=r.isGrand?'grand':r.isSubtotal?'sub':'';
     const mv=n(r.join)+n(r.ti)+n(r.tr)+n(r.to)+n(r.resign),lv=n(r.al)+n(r.pl)+n(r.sl)+n(r.np)+n(r.bus)+n(r.fl)+n(r.ml);
     html+=`<tr class="${cl}"><td class="dept-cell g-ds">${r.dept}</td><td class="sect-cell g-ds">${r.sect}</td><td class="line-cell">${r.line}</td>
@@ -1315,9 +1339,9 @@ function renderYearly(){
   const mData=months.map(m=>{
     const dates=periodDates('month',m);
     const gs=dates.map(grandForDate).filter(Boolean);
-    const tRep=gs.reduce((s,g)=>{const c=calc(g);return s+c.report;},0);
+    const tRep=gs.reduce((s,g)=>s+calc(g).rr,0),tRa=gs.reduce((s,g)=>s+calc(g).ra,0);
     const tAtt=gs.reduce((s,g)=>s+g.att,0);
-    const avgRate=tRep>0?tAtt/tRep:null;
+    const avgRate=tRep>0?tRa/tRep:null;
     const avgTtl=gs.length?Math.round(gs.reduce((s,g)=>s+(g.m+g.f),0)/gs.length):0;
     const totalJ=gs.reduce((s,g)=>s+g.join,0);
     const totalR=gs.reduce((s,g)=>s+g.resign,0);
@@ -1329,8 +1353,8 @@ function renderYearly(){
   const yDays=mData.reduce((s,m)=>s+m.days,0);
   const yTtl=Math.round(mData.reduce((s,m)=>s+m.avgTtl,0)/mData.length);
   const allGs=periodDates('year',yr).map(grandForDate).filter(Boolean);
-  const yRep=allGs.reduce((s,g)=>{const c=calc(g);return s+c.report;},0);
-  const yAtt=allGs.reduce((s,g)=>s+g.att,0);
+  const yRep=allGs.reduce((s,g)=>s+calc(g).rr,0);
+  const yAtt=allGs.reduce((s,g)=>s+calc(g).ra,0),ySd=sdCount(periodDates('year',yr),'year',yr);
   const yRate=yRep>0?yAtt/yRep:null;
   const yJ=mData.reduce((s,m)=>s+m.totalJ,0);
   const yR=mData.reduce((s,m)=>s+m.totalR,0);
@@ -1342,7 +1366,7 @@ function renderYearly(){
   document.getElementById('yearKpi').innerHTML=
     kpiHtml(T('年度天數','Days in Year','ថ្ងៃក្នុងឆ្នាំ'),yDays,`${months.length} ${T('個月','months','ខែ')}`)+
     kpiHtml(T('平均在職','Average Headcount','បុគ្គលិកមធ្យម'),yTtl,`${T('車縫','Sewing','ដេរ')}:${_swY.avgHC} (${_swYpct}%)`)+
-    kpiHtml(T('加權出勤率','Weighted Attendance Rate','អត្រាវត្តមាន'),yRate!=null?(yRate*100).toFixed(1)+'%':'—','',rateClass(yRate||0))+
+    kpiHtml(T('加權出勤率','Weighted Attendance Rate','អត្រាវត្តមាន'),yRate!=null?(yRate*100).toFixed(1)+'%':sdName(sdMix(ySd)),sdNote(ySd),rateClass(yRate))+
     kpiHtml(T('年度新進','Year Join','ចូលថ្មីប្រចាំឆ្នាំ'),yJ,_swY.joinSum>0?`${T('車縫','Sewing','ដេរ')}:${_swY.joinSum}`:'',yJ>0?'good':'')+
     kpiHtml(T('年度離職','Year Resign','លាឈប់ប្រចាំឆ្នាំ'),yR,_swY.resignSum>0?`${T('車縫','Sewing','ដេរ')}:${_swY.resignSum}`:'',yR>0?'bad':'')+
     kpiHtml(T('日均流失率','Average Daily Turnover','អត្រាចាកចេញ'),yTurnover.toFixed(3)+'%')+mixKpis(periodDates('year',yr));
@@ -1554,7 +1578,7 @@ function buildTelegramSummary(mode,key,lang){
   if(sections.length){
     text+=`${sep}\n🏢 <b>${tgLabel('各部門／組別出勤與請假','Attendance & Leave by Department / Section',lang)}</b>\n`;
     sections.forEach(s=>{
-      const rate=s.report?s.att/s.report:null;
+      const rate=sRate(s);
       const dn=tgName(s.dept,lang),sn=tgName(s.name,lang);
       const label=s.dept&&s.dept!==s.name?(dn+' / '+sn):(sn||dn);
       text+=`┌ ${telegramRateIcon(rate)} <b>${label.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}</b>\n`;
@@ -2052,8 +2076,8 @@ function aggregateSections(dates){
       const nm=sectName(r);
       const dept=(r.dept||'').replace(/小計|subtotal/gi,'').trim();
       const key=dept+'¦'+nm;
-      if(!map[key])map[key]={name:nm,dept,att:0,ttl:0,report:0,m:0,f:0,al:0,pl:0,sl:0,np:0,bus:0,fl:0,ml:0,idle:0,join:0,resign:0,absent:0,days:0};
-      const c=calc(r);
+      if(!map[key])map[key]={name:nm,dept,att:0,ttl:0,report:0,m:0,f:0,al:0,pl:0,sl:0,np:0,bus:0,fl:0,ml:0,idle:0,join:0,resign:0,absent:0,days:0,ra:0,rr:0,kc:{full:0,half:0,off:0}};
+      const c=calc(r);map[key].ra+=c.ra;map[key].rr+=c.rr;if(c.kind)map[key].kc[c.kind]++;
       map[key].att+=Number(r.att)||0;
       map[key].ttl+=(Number(r.m)||0)+(Number(r.f)||0);map[key].m+=Number(r.m)||0;map[key].f+=Number(r.f)||0;
       map[key].report+=c.report;
@@ -2075,10 +2099,10 @@ function renderSectionCards(dates,containerId){
   if(!sects.length){el.innerHTML='<div style="color:#8b95b8;font-size:12px;padding:8px">無分區資料</div>';return;}
   const zh=LANG==='zh';
   el.innerHTML=sects.map(s=>{
-    const rate=s.report>0?s.att/s.report:null;
+    const rate=sRate(s);
     const g=rateGrade(rate);
     const st=rateGradeStyle(g);
-    const rateP=rate!=null?(rate*100).toFixed(1):'—';
+    const rateP=sTxt(s);
     const npPct=s.report>0?(s.np/s.report*100).toFixed(1):0;
     const mlPct=s.report>0?(s.ml/s.report*100).toFixed(1):0;
     const alPct=s.report>0?(s.al/s.report*100).toFixed(1):0;
@@ -2087,12 +2111,12 @@ function renderSectionCards(dates,containerId){
     return`<div style="border:1px solid ${st.border};border-left:4px solid ${st.border};border-radius:8px;padding:11px;background:${st.bg}">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:7px">
         <div style="font-size:12px;font-weight:700;color:${st.text}">${s.name}</div>
-        <div style="font-size:11px;font-weight:700;color:${st.text}">${st.icon} ${rateP}%</div>
+        <div style="font-size:11px;font-weight:700;color:${st.text}">${rate==null?'⏸':st.icon} ${rateP}</div>
       </div>
       <div style="height:6px;background:#e2e6f0;border-radius:3px;margin-bottom:7px;overflow:hidden">
         <div style="height:100%;width:${Math.min(parseFloat(rateP)||0,100)}%;background:${st.border};border-radius:3px"></div>
       </div>
-      <div style="font-size:10px;color:${st.text};font-weight:600;margin-bottom:5px">${rateGradeLabel(g,zh?'zh':'en')}</div>
+      <div style="font-size:10px;color:${st.text};font-weight:600;margin-bottom:5px">${rate==null?(zh?'停工，不算出勤率':'Shutdown — no rate'):rateGradeLabel(g,zh?'zh':'en')}</div>
       <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:3px;font-size:9px;color:#6b7a9e">
         <div style="background:rgba(0,0,0,.04);border-radius:4px;padding:3px;text-align:center"><div style="font-weight:700;color:#1e2640">${alPct}%</div>AL</div>
         <div style="background:rgba(0,0,0,.04);border-radius:4px;padding:3px;text-align:center"><div style="font-weight:700;color:#ef4444">${npPct}% ${alertNP}</div>NP</div>
@@ -2163,12 +2187,13 @@ function aggregateSewingLines(dates){
       const raw=r.line||r.sect||'?';
       const nm=raw.replace(/[/／].*/,'').trim().replace(/\s+/,' ');
       if(!map[nm])map[nm]={name:nm,sect:r.sect,dept:r.dept,att:0,ttl:0,report:0,
-        al:0,pl:0,sl:0,np:0,bus:0,fl:0,ml:0,join:0,resign:0,absent:0,days:0,attDays:0};
+        al:0,pl:0,sl:0,np:0,bus:0,fl:0,ml:0,join:0,resign:0,absent:0,days:0,attDays:0,ra:0,rr:0,kc:{full:0,half:0,off:0}};
       const c=calc(r);
       const ttl=(r.m||0)+(r.f||0);
       // Use att if available; otherwise estimate as report - absent
       const absTotal=(r.al||0)+(r.pl||0)+(r.sl||0)+(r.np||0)+(r.bus||0)+(r.fl||0)+(r.ml||0);
-      const attEst=r.att>0?r.att:(c.report>absTotal?c.report-absTotal:c.report);
+      const attEst=r.att>0||c.kind?(r.att||0):(c.report>absTotal?c.report-absTotal:c.report);
+      if(c.kind)map[nm].kc[c.kind]++;else{map[nm].ra+=r.att>0?c.ra:attEst;map[nm].rr+=(r.att>0?c.rr:c.report)||ttl;}
       map[nm].att+=attEst;
       map[nm].ttl+=ttl;
       map[nm].report+=c.report||ttl;
@@ -2216,20 +2241,20 @@ function renderGroupAnalysis(){
   const zh=LANG==='zh';
 
   // ── Auto-commentary alerts ──
-  const poor=sects.filter(s=>rateGrade(s.report>0?s.att/s.report:null)==='poor');
-  const below=sects.filter(s=>rateGrade(s.report>0?s.att/s.report:null)==='below');
-  const excellent=sects.filter(s=>rateGrade(s.report>0?s.att/s.report:null)==='excellent');
+  const poor=sects.filter(s=>rateGrade(sRate(s))==='poor');
+  const below=sects.filter(s=>rateGrade(sRate(s))==='below');
+  const excellent=sects.filter(s=>rateGrade(sRate(s))==='excellent');
   const npHigh=sects.filter(s=>s.report>0&&s.np/s.report>=0.03);
   const mlHigh=sects.filter(s=>s.report>0&&s.ml/s.report>=0.05);
 
   let alerts='';
-  poor.forEach(s=>{const r=(s.att/s.report*100).toFixed(1);
+  poor.forEach(s=>{const r=(sRate(s)*100).toFixed(1);
     alerts+=`<div style="background:#fee2e2;border:1px solid #fca5a5;border-left:4px solid #ef4444;border-radius:7px;padding:9px 13px;margin-bottom:7px;font-size:12px;color:#991b1b">
       🔴 <b>${s.name}</b> ${zh?'出勤率':'Att. Rate'} <b>${r}%</b> — ${zh?'嚴重偏低（低於 87%，需立即關注）':'Critical — below 87%, immediate attention required'}</div>`;});
-  below.forEach(s=>{const r=(s.att/s.report*100).toFixed(1);
+  below.forEach(s=>{const r=(sRate(s)*100).toFixed(1);
     alerts+=`<div style="background:#fef3c7;border:1px solid #fde68a;border-left:4px solid #f59e0b;border-radius:7px;padding:9px 13px;margin-bottom:7px;font-size:12px;color:#92400e">
       ⚠️ <b>${s.name}</b> ${zh?'出勤率':'Att. Rate'} <b>${r}%</b> — ${zh?'偏低（87–90%，建議追蹤）':'Below target (87–90%), follow-up advised'}</div>`;});
-  excellent.forEach(s=>{const r=(s.att/s.report*100).toFixed(1);
+  excellent.forEach(s=>{const r=(sRate(s)*100).toFixed(1);
     alerts+=`<div style="background:#d1fae5;border:1px solid #6ee7b7;border-left:4px solid #10b981;border-radius:7px;padding:9px 13px;margin-bottom:7px;font-size:12px;color:#065f46">
       🌟 <b>${s.name}</b> ${zh?'出勤率':'Att. Rate'} <b>${r}%</b> — ${zh?'優良（≥95%）':'Excellent (≥95%)'}</div>`;});
   npHigh.forEach(s=>{const p=(s.np/s.report*100).toFixed(1);
@@ -2238,14 +2263,16 @@ function renderGroupAnalysis(){
   mlHigh.forEach(s=>{const p=(s.ml/s.report*100).toFixed(1);
     alerts+=`<div style="background:#fdf2f8;border:1px solid #f9a8d4;border-left:4px solid #ec4899;border-radius:7px;padding:9px 13px;margin-bottom:7px;font-size:12px;color:#9d174d">
       🤰 <b>${s.name}</b> ${zh?'產假佔比':'Maternity (ML)'} <b>${p}%</b> — ${zh?'偏高（>5%）':'High ratio (>5%)'}</div>`;});
+  const sdS=sects.filter(s=>sRate(s)==null&&sdMix(s.kc||{}));
+  if(sdS.length)alerts=`<div style="background:#fff7ed;border:1px solid #fed7aa;border-left:4px solid #f59e0b;border-radius:7px;padding:9px 13px;margin-bottom:7px;font-size:12px;color:#92400e">⏸ ${zh?'停工，只標示不算出勤率：':'Shutdown, no rate: '}${sdS.map(s=>'<b>'+s.name+'</b> '+sTxt(s)).join('、')}</div>`+alerts;
   if(!alerts)alerts=`<div style="background:#f0fdf4;border:1px solid #bbf7d0;border-radius:7px;padding:9px 13px;font-size:12px;color:#065f46">✅ ${zh?'所有組別出勤率均在正常範圍（90–95%）':'All sections within normal range (90–95%)'}</div>`;
   alertsEl.innerHTML=alerts;
 
   // ── Big group cards ──
   cardsEl.innerHTML=sects.map(s=>{
-    const rate=s.report>0?s.att/s.report:null;
+    const rate=sRate(s);
     const g=rateGrade(rate);const st=rateGradeStyle(g);
-    const rateP=rate!=null?(rate*100).toFixed(1):'—';
+    const rateP=sTxt(s);
     const lv=[s.al,s.pl,s.sl,s.np,s.bus,s.fl,s.ml];
     const lNames=['AL','PL','SL','NP','Bus','FL','ML'];
     const lColors=['#f59e0b','#3b82f6','#ef4444','#991b1b','#7c3aed','#0d9488','#ec4899'];
@@ -2258,7 +2285,7 @@ function renderGroupAnalysis(){
     return`<div style="border:1px solid ${st.border};border-top:4px solid ${st.border};border-radius:10px;padding:14px;background:#fff">
       <div style="display:flex;justify-content:space-between;align-items:flex-start;margin-bottom:10px">
         <div style="font-size:13px;font-weight:700;color:#1e2640">${s.name}</div>
-        <div style="font-size:11px;font-weight:700;padding:3px 8px;border-radius:5px;background:${st.bg};color:${st.text}">${st.icon} ${rateP}%</div>
+        <div style="font-size:11px;font-weight:700;padding:3px 8px;border-radius:5px;background:${st.bg};color:${st.text}">${rate==null?'⏸':st.icon} ${rateP}</div>
       </div>
       <div style="height:10px;background:#e2e6f0;border-radius:5px;overflow:hidden;margin-bottom:6px">
         <div style="height:100%;width:${Math.min(parseFloat(rateP)||0,100)}%;background:${st.border};border-radius:5px;transition:width .3s"></div>
@@ -2288,9 +2315,9 @@ function renderGroupAnalysis(){
     sewingSec.style.display='block';
     // Mini line cards (sewing_v5 style)
     document.getElementById('sewingCards').innerHTML=sewingLines.map(s=>{
-      const rate=s.report>0?s.att/s.report:null;
+      const rate=sRate(s);
       const g2=rateGrade(rate);const st2=rateGradeStyle(g2);
-      const rp=rate!=null?(rate*100).toFixed(1):'—';
+      const rp=sTxt(s);
       const npPct=s.report>0?(s.np/s.report*100).toFixed(1):0;
       const alPct=s.report>0?(s.al/s.report*100).toFixed(1):0;
       const mlPct=s.report>0?(s.ml/s.report*100).toFixed(1):0;
@@ -2301,8 +2328,8 @@ function renderGroupAnalysis(){
           <span style="font-size:13px;font-weight:700;color:#1e2640">${s.name}</span>
           ${secLabel?`<span style="font-size:9px;padding:1px 5px;border-radius:3px;background:#e0f2fe;color:#0369a1;font-weight:700">${secLabel}</span>`:''}
         </div>
-        <div style="font-size:22px;font-weight:700;font-family:monospace;color:${st2.text};padding:4px 9px;background:${st2.bg};border-radius:8px;display:inline-block;margin-bottom:7px">${rp}%</div>
-        <div style="font-size:9px;color:${st2.text};margin-bottom:8px">${st2.icon} ${rateGradeLabel(g2,zh?'zh':'en')}</div>
+        <div style="font-size:22px;font-weight:700;font-family:monospace;color:${st2.text};padding:4px 9px;background:${st2.bg};border-radius:8px;display:inline-block;margin-bottom:7px">${rp}</div>
+        <div style="font-size:9px;color:${st2.text};margin-bottom:8px">${rate==null?'⏸':st2.icon} ${rate==null?(zh?'停工，不算出勤率':'Shutdown — no rate'):rateGradeLabel(g2,zh?'zh':'en')}</div>
         <div style="height:6px;background:#e2e6f0;border-radius:3px;margin-bottom:8px;overflow:hidden">
           <div style="height:100%;width:${Math.min(parseFloat(rp)||0,100)}%;background:${st2.border};border-radius:3px"></div>
         </div>
@@ -2339,9 +2366,9 @@ function renderGroupAnalysis(){
       <th style="padding:6px 8px;text-align:center;font-size:11px">${zh?'離職':'Resign'}</th>
     </tr></thead>`;
     const tbody2=sewingLines.map((s,i)=>{
-      const rate=s.report>0?s.att/s.report:null;
+      const rate=sRate(s);
       const g2=rateGrade(rate);const st2=rateGradeStyle(g2);
-      const rp=rate!=null?(rate*100).toFixed(1)+'%':'—';
+      const rp=sTxt(s);
       const pct=f=>s.report>0?(s[f]/s.report*100).toFixed(1):0;
       const npP=parseFloat(pct('np')),mlP=parseFloat(pct('ml')),alP=parseFloat(pct('al'));
       const bg=i%2===0?'#fff':'#f7fbf9';
@@ -2351,7 +2378,7 @@ function renderGroupAnalysis(){
         <td style="padding:6px 8px;text-align:center;color:#0369a1;font-size:11px">${secClean||'—'}</td>
         <td style="padding:6px 8px;text-align:center;font-family:monospace">${s.days>0?Math.round(s.ttl/s.days):0}</td>
         <td style="padding:6px 8px;text-align:center;font-weight:700;color:${st2.text};font-family:monospace">${rp}</td>
-        <td style="padding:6px 8px;text-align:center"><span style="font-size:10px;padding:2px 7px;border-radius:4px;background:${st2.bg};color:${st2.text};font-weight:600">${st2.icon} ${rateGradeLabel(g2,zh?'zh':'en')}</span></td>
+        <td style="padding:6px 8px;text-align:center"><span style="font-size:10px;padding:2px 7px;border-radius:4px;background:${st2.bg};color:${st2.text};font-weight:600">${rate==null?'⏸':st2.icon} ${rate==null?(zh?'停工，不算出勤率':'Shutdown — no rate'):rateGradeLabel(g2,zh?'zh':'en')}</span></td>
         <td style="padding:6px 8px;text-align:center;font-family:monospace;${alP>=5?'color:#d97706;font-weight:700':'color:#4a5578'}">${pct('al')}%</td>
         <td style="padding:6px 8px;text-align:center;font-family:monospace;color:#4a5578">${pct('pl')}%</td>
         <td style="padding:6px 8px;text-align:center;font-family:monospace;color:#4a5578">${pct('sl')}%</td>
@@ -2367,9 +2394,9 @@ function renderGroupAnalysis(){
   }
 
   // ── Rate comparison bar chart ──
-  const labels=sects.map(s=>s.name.length>8?s.name.slice(0,8)+'…':s.name);
-  const rateVals=sects.map(s=>s.report>0?(s.att/s.report*100).toFixed(1):0);
-  const bgColors=sects.map(s=>{const r=s.report>0?s.att/s.report:0;return r>=0.95?'#059669':r>=0.90?'#0ea5e9':r>=0.87?'#f59e0b':'#ef4444';});
+  const labels=sects.map(s=>(s.name.length>8?s.name.slice(0,8)+'…':s.name)+(sRate(s)==null?' ⏸'+sTxt(s):''));
+  const rateVals=sects.map(s=>sRate(s)!=null?(sRate(s)*100).toFixed(1):null);
+  const bgColors=sects.map(s=>{const r=sRate(s)||0;return r>=0.95?'#059669':r>=0.90?'#0ea5e9':r>=0.87?'#f59e0b':'#ef4444';});
   mk('cGrpRate',{type:'bar',data:{labels,datasets:[
     {label:zh?'出勤率%':'Att. Rate %',data:rateVals,backgroundColor:bgColors,borderRadius:5},
     {label:'95%',data:labels.map(()=>95),type:'line',borderColor:'#059669',borderDash:[4,3],pointRadius:0,borderWidth:1.5},
@@ -2400,7 +2427,7 @@ function restoreJSON(e){const f=e.target.files[0];if(!f)return;const r=new FileR
 function clearAllData(){if(!confirm('確定清除所有考勤資料？此操作不可還原！'))return;DB=[];IMPORT_LOG=[];saveDB('batch-delete');toast('🗑 已清除','ok');}
 function exportAllCSV(){if(!DB.length){toast('無資料','err');return;}
   const h=['date','dept','sect','line','m','f','ttl','join','resign','report','al','pl','sl','np','bus','fl','ml','idle','absent','att','rate','isSubtotal','isGrand'];
-  const rows=DB.map(r=>{const c=calc(r);return[r.date,r.dept,r.sect,r.line,r.m,r.f,c.ttl,r.join,r.resign,c.report,r.al,r.pl,r.sl,r.np,r.bus,r.fl,r.ml,r.idle,c.absent,r.att,c.rate!=null?(c.rate*100).toFixed(1):'',r.isSubtotal?'Y':'',r.isGrand?'Y':''].map(v=>'"'+String(v||'').replace(/"/g,'""')+'"').join(',');});
+  const rows=DB.map(r=>{const c=calc(r);return[r.date,r.dept,r.sect,r.line,r.m,r.f,c.ttl,r.join,r.resign,c.report,r.al,r.pl,r.sl,r.np,r.bus,r.fl,r.ml,r.idle,c.absent,r.att,c.rate!=null?(c.rate*100).toFixed(1):c.kind?sdName(c.kind):'',r.isSubtotal?'Y':'',r.isGrand?'Y':''].map(v=>'"'+String(v||'').replace(/"/g,'""')+'"').join(',');});
   const csv='\uFEFF'+[h.join(','),...rows].join('\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv'}));a.download=`vrt_att_all_${new Date().toISOString().slice(0,10)}.csv`;a.click();toast('⬇ CSV','ok');}
 
@@ -2409,7 +2436,7 @@ function exportDayExcel(){
   const rows=rowsForDate(d),wb=XLSX.utils.book_new();
   const hdr=['部門','分區','組別','M','F','TTL','Join','T-In','Train','T-Out','Resign','Report','AL','PL','SL','NP','Bus','FL','ML','Idle','Absent','Attend','Rate%'];
   const aoa=[['Vantage River Textiles'],['考勤日報表','','','','','','','','','','','','Date:',d],hdr];
-  rows.forEach(r=>{const c=calc(r);aoa.push([r.dept,r.sect,r.line,r.m,r.f,c.ttl,r.join,r.ti,r.tr,r.to,r.resign,c.report,r.al,r.pl,r.sl,r.np,r.bus,r.fl,r.ml,r.idle,c.absent,r.att,c.rate!=null?parseFloat((c.rate*100).toFixed(1)):null]);});
+  rows.forEach(r=>{const c=calc(r);aoa.push([r.dept,r.sect,r.line,r.m,r.f,c.ttl,r.join,r.ti,r.tr,r.to,r.resign,c.report,r.al,r.pl,r.sl,r.np,r.bus,r.fl,r.ml,r.idle,c.absent,r.att,c.rate!=null?parseFloat((c.rate*100).toFixed(1)):c.kind?sdName(c.kind):null]);});
   const ws=XLSX.utils.aoa_to_sheet(aoa);ws['!cols']=[{wch:28},{wch:22},{wch:35},...Array(20).fill({wch:8})];
   // Apply cell styles
   const rng=XLSX.utils.decode_range(ws['!ref']||'A1');
@@ -2420,7 +2447,7 @@ function exportDayExcel(){
       if(row.isGrand)ws[a].s={fill:{fgColor:{rgb:'A9DFBF'}},font:{bold:true}};
       else if(row.isSubtotal)ws[a].s={fill:{fgColor:{rgb:'D5F5E3'}},font:{bold:true}};
       if(C===18&&row.ml>0)ws[a].s.fill={fgColor:{rgb:'FDE8E8'}};
-      if(C===22&&ws[a].v!=null){const v=ws[a].v;ws[a].s.font={color:{rgb:v>=92?'1E8449':v>=85?'D68910':'C0392B'},bold:true};}}}}}
+      if(C===22&&typeof ws[a].v==='number'){const v=ws[a].v;ws[a].s.font={color:{rgb:v>=92?'1E8449':v>=85?'D68910':'C0392B'},bold:true};}}}}}
   XLSX.utils.book_append_sheet(wb,ws,'日報');XLSX.writeFile(wb,`VRT_Attendance_${d}.xlsx`);toast('🟢 Excel 已下載','ok');}
 
 // ═══════ UTILS ═══════
