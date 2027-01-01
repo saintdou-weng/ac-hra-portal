@@ -67,12 +67,12 @@
   function rowKind(r,dk,noIdle){
     if(!dk)return null;if(dk==='off')return 'off';if(r.isGrand||isProdSub(r))return dk;
     var T=ttl(r),a=n(r.att),rep=report(r);if(!(T>0))return null;
-    var stopped=noIdle?(rep>0&&a/rep<0.75):n(r.idle)/T>=0.15;if(!stopped)return null;
+    var stopped=noIdle?(rep>0&&a/rep<0.75):n(r.idle)/T>=0.15;if(!stopped||(rep>0&&a/rep>=0.85))return null;
     return a<=T*0.05||(T>=10&&a<=2)?'full':'half';
   }
   function noIdleDay(rows){return !(rows||[]).some(function(r){return n(r.idle)>0;});}
   /* 算出勤率用的分子、分母：停工的列不算；停工日照常上班的組，把零星停工的人從應到扣掉 */
-  function rateParts(r,dk,noIdle){var k=rowKind(r,dk,noIdle);return k?{k:k,a:0,r:0}:{k:null,a:n(r.att),r:report(r)-(dk?n(r.idle):0)};}
+  function rateParts(r,dk,noIdle){var k=rowKind(r,dk,noIdle);return k?{k:k,a:0,r:0}:{k:null,a:n(r.att),r:dk?Math.max(n(r.att),report(r)-n(r.idle)):report(r)};}
   function kindLab(lang,k,short){if(!k)return '—';if(short)return lang==='zh'||lang==='both'?{full:'全停',half:'半停',off:'放假'}[k]:{full:'FULL',half:'PART',off:'OFF'}[k];return k==='full'?lab(lang,'全停','Full shutdown'):k==='half'?lab(lang,'半停','Partial shutdown'):lab(lang,'放假','Closed');}
   /* 一段期間全部沒有可算出勤率的日子時，該寫什麼 */
   function mixKind(c){return c.half?'half':c.full?'full':c.off?'off':null;}
