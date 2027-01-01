@@ -16,8 +16,8 @@ let mesh=[];function tri(a,b,c,k){mesh.push({a,b,c,n:unit(cross(minus(b,a),minus
 function box(x,y,z,w,h,d,k){let p=[[-w/2,-h/2,-d/2],[w/2,-h/2,-d/2],[w/2,-h/2,d/2],[-w/2,-h/2,d/2],[-w/2,h/2,-d/2],[w/2,h/2,-d/2],[w/2,h/2,d/2],[-w/2,h/2,d/2]].map(a=>[a[0]+x,a[1]+y,a[2]+z]);for(let f of [[0,1,2,3],[4,7,6,5],[0,4,5,1],[1,5,6,2],[2,6,7,3],[3,7,4,0]])quad(...f.map(i=>p[i]),k)}
 function ell(x,y,z,rx,ry,rz,k,n=9,m=5){if(lowDetail){n=Math.min(n,6);m=Math.min(m,3)}let p=(a,b)=>[x+rx*Math.sin(b)*Math.cos(a),y+ry*Math.cos(b),z+rz*Math.sin(b)*Math.sin(a)];for(let j=0;j<m;j++)for(let i=0;i<n;i++){let a=i*2*Math.PI/n,b=(i+1)*2*Math.PI/n,t=j*Math.PI/m,u=(j+1)*Math.PI/m;quad(p(a,t),p(b,t),p(b,u),p(a,u),k)}}
 function cyl(x,y,z,r,h,k,r2=r,n=9){for(let i=0;i<n;i++){let a=i*2*Math.PI/n,b=(i+1)*2*Math.PI/n,p=[x+r*Math.cos(a),y-h/2,z+r*Math.sin(a)],q=[x+r*Math.cos(b),y-h/2,z+r*Math.sin(b)],u=[x+r2*Math.cos(a),y+h/2,z+r2*Math.sin(a)],v=[x+r2*Math.cos(b),y+h/2,z+r2*Math.sin(b)];quad(p,u,v,q,k);tri([x,y+h/2,z],v,u,k);tri([x,y-h/2,z],p,q,k)}}
-let gl=null,ctx=null,prog=null,uniforms={},buffers=new Map(),renderer='2D';
-try{gl=C.getContext('webgl',{alpha:true,antialias:true,powerPreference:'low-power'});if(gl){const compile=(type,src)=>{let s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s};prog=gl.createProgram();gl.attachShader(prog,compile(gl.VERTEX_SHADER,'attribute vec3 p,n,k;uniform vec2 cam,fit,shift,rot;uniform float elev,level;varying vec3 col;void main(){vec3 a=vec3(p.x*rot.x-p.z*rot.y,p.y,p.x*rot.y+p.z*rot.x)+vec3(shift.x,elev,shift.y);vec3 nn=vec3(n.x*rot.x-n.z*rot.y,n.y,n.x*rot.y+n.z*rot.x);float u=a.x*cam.x-a.z*cam.y,v=a.x*cam.y+a.z*cam.x;float sy=(a.y-1.0)*cos(level)-v*sin(level);float depth=v*cos(level)+(a.y-1.0)*sin(level);gl_Position=vec4(u*fit.x,sy*fit.y,-depth/35.,1.);col=k*(.67+.33*max(0.,dot(nn,normalize(vec3(-.45,.85,.65))))); }'));gl.attachShader(prog,compile(gl.FRAGMENT_SHADER,'precision mediump float;varying vec3 col;uniform vec3 tint;void main(){gl_FragColor=vec4(col*tint,1.);}'));gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));gl.useProgram(prog);for(let k of ['cam','fit','shift','rot','elev','level','tint'])uniforms[k]=gl.getUniformLocation(prog,k);gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);renderer='WebGL'}}
+let gl=null,ctx=null,prog=null,uniforms={},buffers=new Map(),renderer='2D',waterMesh=[],pondBoundary=[],waterProgram=null,waterUniforms={},reflection=null,reflectionStamp=-100;const WATER_Y=-.116;
+try{gl=C.getContext('webgl',{alpha:true,antialias:true,powerPreference:'low-power'});if(gl){const compile=(type,src)=>{let s=gl.createShader(type);gl.shaderSource(s,src);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(s));return s};prog=gl.createProgram();gl.attachShader(prog,compile(gl.VERTEX_SHADER,'attribute vec3 p,n,k;uniform vec2 cam,fit,shift,rot;uniform float elev,level;uniform mediump float mirror;varying mediump vec3 col;varying mediump float rawHeight;void main(){vec3 a=vec3(p.x*rot.x-p.z*rot.y,p.y,p.x*rot.y+p.z*rot.x)+vec3(shift.x,elev,shift.y);rawHeight=a.y;if(mirror>.5)a.y=-.232-a.y;vec3 nn=vec3(n.x*rot.x-n.z*rot.y,n.y,n.x*rot.y+n.z*rot.x);float u=a.x*cam.x-a.z*cam.y,v=a.x*cam.y+a.z*cam.x;float sy=(a.y-1.0)*cos(level)-v*sin(level);float depth=v*cos(level)+(a.y-1.0)*sin(level);gl_Position=vec4(u*fit.x,sy*fit.y,-depth/35.,1.);col=k*(.67+.33*max(0.,dot(nn,normalize(vec3(-.45,.85,.65))))); }'));gl.attachShader(prog,compile(gl.FRAGMENT_SHADER,'precision mediump float;varying mediump vec3 col;varying mediump float rawHeight;uniform vec3 tint;uniform mediump float mirror;void main(){if(mirror>.5&&rawHeight<-.108)discard;gl_FragColor=vec4(col*tint,1.);}'));gl.linkProgram(prog);if(!gl.getProgramParameter(prog,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(prog));gl.useProgram(prog);for(let k of ['cam','fit','shift','rot','elev','level','tint','mirror'])uniforms[k]=gl.getUniformLocation(prog,k);gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);renderer='WebGL'}}
 catch(e){gl=null;let nc=C.cloneNode();C.replaceWith(nc);C=nc}
 if(!gl)ctx=C.getContext('2d');
 const lowDetail=!gl;
@@ -37,9 +37,9 @@ function rock(x,z,s=.34,y=.02){
  for(let i=0;i<n;i++){let t=a+i*6.28/n,r=.8+rnd()*.24;p0.push([x+Math.cos(t)*rx*r,y-ry*.35,z+Math.sin(t)*rz*r]);p1.push([x+Math.cos(t)*rx*r,y+ry*.45,z+Math.sin(t)*rz*r]);p2.push([x+Math.cos(t)*rx*.47,y+ry*(.72+rnd()*.25),z+Math.sin(t)*rz*.56])}
  for(let i=0;i<n;i++){let j=(i+1)%n;quad(p0[i],p1[i],p1[j],p0[j],k);quad(p1[i],p2[i],p2[j],p1[j],colors[(i+2)%colors.length]);tri(p2[i],[x,y+ry,z],p2[j],k)}
 }
-function island(x,z,rx,rz,top,color,seedShift=0,n=32){
+function island(x,z,rx,rz,top,color,seedShift=0,n=32,skipTop=false){
  const p=[];for(let i=0;i<n;i++){let a=i*Math.PI*2/n,f=1+.08*Math.sin(a*3+seedShift)+.055*Math.sin(a*7+seedShift*2);p.push([x+rx*Math.cos(a)*f,top,z+rz*Math.sin(a)*f])}
- for(let i=0;i<n;i++){let j=(i+1)%n,a=p[i],b=p[j];tri([x,top,z],b,a,color);quad(a,[a[0]*.995,-.20,a[2]*.995],[b[0]*.995,-.20,b[2]*.995],b,i%3?'8c8875':'a29a83')}
+ for(let i=0;i<n;i++){let j=(i+1)%n,a=p[i],b=p[j];if(!skipTop)tri([x,top,z],b,a,color);quad(a,[a[0]*.995,-.20,a[2]*.995],[b[0]*.995,-.20,b[2]*.995],b,i%3?'8c8875':'a29a83')}
  return p
 }
 function waterfront(p,skip=1){for(let i=0;i<p.length;i+=lowDetail?skip*2:skip){let a=p[i],b=p[(i+1)%p.length];rock(a[0],a[2],.23+rnd()*.25,.01);if(rnd()>(lowDetail?.81:.36))rock((a[0]+b[0])/2,(a[2]+b[2])/2,.16+rnd()*.17,.04)}}
@@ -136,14 +136,15 @@ function bridge(x,z,w=3.3,d=.82){
 }
 function stoneLamp(x,z){cyl(x,.26,z,.07,.28,'9d9c8c',.065,8);box(x,.42,z,.25,.14,.25,'b7b4a3');box(x,.49,z,.17,.15,.17,'d8c192');cyl(x,.63,z,.23,.10,'465052',.095,4);cyl(x,.79,z,.03,.07,'9b998a')}
 // The garden rests in an irregular reflecting pond instead of a flat road platform.
-let pond=island(0,.15,6.65,4.7,-.12,water,2,55);
-for(let i=0;i<140;i++){let x=(rnd()-.5)*12.0,z=(rnd()-.5)*8.6;if(x*x/39+z*z/19>1)continue;let l=.09+rnd()*.51,w=.012+rnd()*.025;quad([x,-.107,z],[x+l,-.107,z+.008],[x+l,-.107,z+w],[x,-.107,z+w],['829b8d','a4b4a2','58766f','78988d'][i%4])}
+let pond=island(0,.15,6.65,4.7,WATER_Y,water,2,55,true);
+pondBoundary=pond;waterMesh=buildMesh(()=>{for(let i=0;i<pond.length;i++)tri([0,WATER_Y,.15],pond[(i+1)%pond.length],pond[i],water)});
+// Keep the landscape's original deterministic random sequence.
+for(let i=0;i<140;i++){let x=(rnd()-.5)*12.0,z=(rnd()-.5)*8.6;if(x*x/39+z*z/19<=1){rnd();rnd()}}
 let west=island(-3.85,-.65,2.45,3.65,.10,ground,.8,34),east=island(3.78,-.48,2.33,3.58,.10,ground,1.4,34),rear=island(0,-3.25,3.7,1.42,.105,ground,1.8,32),nw=island(-3.72,3.5,1.85,.75,.10,ground,2.8,22),ne=island(3.38,3.52,1.7,.76,.10,ground,.7,22);
 for(let p of [west,east,rear,nw,ne])waterfront(p,2);
 for(let i=0;i<30;i++){let a=rnd()*6.28,x=6.3*Math.cos(a),z=4.3*Math.sin(a);if(rnd()<.65)rock(x,z,.18+rnd()*.24,-.01)}
-// Muted painterly reflection patches over the central open water, clipped to the pond.
-for(let i=0;i<15;i++){let z=2.65+i*.092;let t=i/14,w=1.32*(1-t*.7),x=-.40+Math.sin(i*.78)*.17;quad([x-w/2,-.101,z],[x+w/2,-.101,z],[x+w/2,-.101,z+.052],[x-w/2,-.101,z+.052],i%3?'8c9888':'677e74')}
-for(let side of [-1,1])for(let i=0;i<12;i++){let z=1.0+i*.23,x=side*(2.2+.08*Math.sin(i)),w=.34+rnd()*.3;quad([x-w/2,-.10,z],[x+w/2,-.10,z],[x+w/2,-.10,z+.06],[x-w/2,-.10,z+.06],i%2?'7f9582':'71887b')}
+// Preserve the deterministic landscaping sequence; reflections are now rendered optically.
+for(let i=0;i<24;i++)rnd();
 // Building forms, placed with open courtyards and a navigable water channel.
 hall(-3.30,-1.9,2.42,1.72,1.35,0,true);
 hall(3.25,-2.32,2.65,1.90,1.28,1,true);
@@ -286,17 +287,110 @@ function instances(){
  return list
 }
 
+// Separate pond surface: a low-resolution reflected scene, wave normals, depth tint and shore caustics.
+// Meshes are reused; the extra reflection pass is throttled and the render target is capped for phones.
+const WATER_VERTEX=`attribute vec3 p;
+uniform mediump vec2 cam;uniform vec2 fit;uniform mediump float level;varying mediump vec3 world;
+void main(){world=p;float u=p.x*cam.x-p.z*cam.y,v=p.x*cam.y+p.z*cam.x;
+float sy=(p.y-1.)*cos(level)-v*sin(level),depth=v*cos(level)+(p.y-1.)*sin(level);
+gl_Position=vec4(u*fit.x,sy*fit.y,-depth/35.,1.);}`;
+const WATER_FRAGMENT=`precision mediump float;
+varying mediump vec3 world;uniform vec2 viewport;uniform mediump vec2 cam;uniform mediump float level;uniform float clock,season,day,reflectOK;uniform sampler2D reflected;
+float sd(vec2 p,vec2 c,vec2 r){return (length((p-c)/r)-1.)*min(r.x,r.y);}
+float noise(vec2 p){return fract(sin(dot(p,vec2(37.13,57.71)))*437.3);}
+void main(){
+ vec2 p=world.xz;float t=clock;
+ float shore=min(-sd(p,vec2(0.,.15),vec2(6.65,4.7)),sd(p,vec2(-3.85,-.65),vec2(2.45,3.65)));
+ shore=min(shore,sd(p,vec2(3.78,-.48),vec2(2.33,3.58)));
+ shore=min(shore,sd(p,vec2(0.,-3.25),vec2(3.7,1.42)));
+ shore=min(shore,sd(p,vec2(-3.72,3.5),vec2(1.85,.75)));
+ shore=min(shore,sd(p,vec2(3.38,3.52),vec2(1.7,.76)));
+ float deep=smoothstep(.02,1.65,shore);
+ float w1=sin(dot(p,vec2(8.2,13.7))+t*1.75),w2=sin(dot(p,vec2(19.0,-9.1))-t*1.05),w3=sin(dot(p,vec2(-4.4,23.3))+t*1.2);
+ float swell=sin(dot(p,vec2(2.6,3.2))-t*.7);
+ vec3 N=normalize(vec3(.09*w1+.045*w2+.025*swell,1.,.09*w3+.065*w1));
+ vec3 V=normalize(vec3(cam.y*cos(level),sin(level),cam.x*cos(level)));
+ float fres=.10+.65*pow(1.-clamp(dot(N,V),0.,1.),3.);
+ vec3 shallow=vec3(.37,.74,.65),abyss=vec3(.035,.38,.43);
+ if(season>1.5&&season<2.5){shallow=vec3(.43,.65,.55);abyss=vec3(.045,.34,.38);}
+ if(season>2.5){shallow=vec3(.52,.74,.77);abyss=vec3(.12,.41,.55);}
+ vec3 sky=vec3(.67,.84,.91),horizon=vec3(.37,.60,.69);
+ if(day>.5&&day<1.5){shallow*=vec3(1.02,.87,.68);abyss*=vec3(.95,.83,.70);sky=vec3(.95,.65,.41);horizon=vec3(.53,.44,.54);}
+ if(day>1.5){shallow=vec3(.10,.26,.35);abyss=vec3(.024,.097,.19);sky=vec3(.23,.37,.54);horizon=vec3(.07,.16,.29);}
+ // Interference patterns on the visible shallow bottom, subtle mineral texture and soft underwater shadow.
+ float c=pow(max(0.,cos(p.x*15.+sin(p.y*12.+t*.65)*2.2)*sin(p.y*20.+sin(p.x*9.-t*.6)*1.5)),5.);
+ float grains=noise(floor(p*37.));
+ vec3 col=mix(shallow,abyss,deep);
+ col+=vec3(.16,.19,.14)*c*(1.-deep)*(.25+.75*step(day,1.5));
+ col*=.92+.045*w1+.04*w2+.035*swell+.03*grains;
+ vec2 uv=gl_FragCoord.xy/viewport;
+ vec2 distortion=vec2(w1*.0045+w2*.0018,w3*.0038+swell*.0025);
+ vec4 r=texture2D(reflected,clamp(uv+distortion,.002,.998));
+ float reflWeight=clamp(.30+fres+.04*w2,0.,.78);
+ vec3 reflectedSky=mix(horizon,sky,.46+.18*swell);
+ vec3 surface=mix(reflectedSky,r.rgb,clamp(r.a*reflectOK,0.,1.));
+ col=mix(col,surface,reflWeight);
+ // Reflect the lit sky with narrow fragmented glints, not a painted white strip.
+ float track=exp(-pow((p.x*cam.x-p.y*cam.y+.35)*.56,2.));
+ float sparkle=pow(max(0.,.48*w1+.34*w2+.30*w3),9.);
+ vec3 shine=day>1.5?vec3(.19,.31,.49):(day>.5?vec3(.95,.54,.24):vec3(.83,.97,1.));
+ col+=shine*sparkle*track*(day>1.5?.20:.32);
+ float shimmer=pow(max(0.,.55*w1+.45*w3),7.);
+ col+=shine*shimmer*(.025+.035*track);
+ float rim=(1.-smoothstep(.035,.22,abs(shore)))*(.55+.45*w2);
+ col+=mix(vec3(.10,.21,.18),vec3(.055,.09,.14),step(1.5,day))*rim;
+ gl_FragColor=vec4(clamp(col,0.,1.),1.);
+}`;
+function initWater(){
+ if(waterProgram!==null)return !!waterProgram;
+ try{let shaders=[];for(let [type,src] of [[gl.VERTEX_SHADER,WATER_VERTEX],[gl.FRAGMENT_SHADER,WATER_FRAGMENT]]){let sh=gl.createShader(type);gl.shaderSource(sh,src);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS))throw Error(gl.getShaderInfoLog(sh));shaders.push(sh)}
+ let wp=gl.createProgram();for(let sh of shaders)gl.attachShader(wp,sh);gl.linkProgram(wp);for(let sh of shaders)gl.deleteShader(sh);if(!gl.getProgramParameter(wp,gl.LINK_STATUS))throw Error(gl.getProgramInfoLog(wp));waterProgram=wp;
+ for(let k of ['cam','fit','level','viewport','clock','season','day','reflectOK','reflected'])waterUniforms[k]=gl.getUniformLocation(wp,k);return true
+ }catch(e){waterProgram=false;console.warn('Water shader unavailable:',e);return false}
+}
+function freeReflection(){if(!reflection)return;gl.deleteFramebuffer(reflection.fb);gl.deleteTexture(reflection.tex);gl.deleteRenderbuffer(reflection.rb);reflection=null}
+function getReflection(){let ratio=Math.min(.60,800/Math.max(C.width,C.height));let w=Math.max(32,Math.round(C.width*ratio)),h=Math.max(32,Math.round(C.height*ratio));if(reflection&&reflection.w===w&&reflection.h===h)return reflection;freeReflection();let fb=gl.createFramebuffer(),tex=gl.createTexture(),rb=gl.createRenderbuffer();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,w,h,0,gl.RGBA,gl.UNSIGNED_BYTE,null);
+ gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+ gl.bindFramebuffer(gl.FRAMEBUFFER,fb);gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0,gl.TEXTURE_2D,tex,0);gl.bindRenderbuffer(gl.RENDERBUFFER,rb);gl.renderbufferStorage(gl.RENDERBUFFER,gl.DEPTH_COMPONENT16,w,h);gl.framebufferRenderbuffer(gl.FRAMEBUFFER,gl.DEPTH_ATTACHMENT,gl.RENDERBUFFER,rb);let ok=gl.checkFramebufferStatus(gl.FRAMEBUFFER)===gl.FRAMEBUFFER_COMPLETE;gl.bindFramebuffer(gl.FRAMEBUFFER,null);reflectionStamp=-100;return reflection={fb,tex,rb,w,h,ok}}
+function meshBuffer(m){let b=buffers.get(m);if(!b){let data=new Float32Array(m.length*27),o=0;for(let f of m)for(let p of [f.a,f.b,f.c]){data.set(p,o);data.set(f.n,o+3);data.set(f.k,o+6);o+=9}b={buf:gl.createBuffer(),n:data.length/9};gl.bindBuffer(gl.ARRAY_BUFFER,b.buf);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);buffers.set(m,b)}return b}
+function drawMeshes(list,tint,mirrored){gl.useProgram(prog);gl.uniform2f(uniforms.cam,ca,sa);gl.uniform2f(uniforms.fit,2*scale/W,2*scale/H);gl.uniform1f(uniforms.level,pitch);gl.uniform1f(uniforms.mirror,mirrored?1:0);
+ for(let [m,x,z,y,r,override] of list){if(mirrored&&y<-.07)continue;gl.uniform3fv(uniforms.tint,override||tint);let b=meshBuffer(m);gl.bindBuffer(gl.ARRAY_BUFFER,b.buf);for(let [i,n] of ['p','n','k'].entries()){let loc=gl.getAttribLocation(prog,n);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,3,gl.FLOAT,false,36,i*12)}gl.uniform2f(uniforms.shift,x,z);gl.uniform2f(uniforms.rot,Math.cos(r),Math.sin(r));gl.uniform1f(uniforms.elev,y);gl.drawArrays(gl.TRIANGLES,0,b.n)}}
+function drawWebGL(list,tint){
+ if(!initWater()){gl.viewport(0,0,C.width,C.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);drawMeshes([...list,[waterMesh,0,0,0,0]],tint,false);return}
+ let r=getReflection(),now=performance.now();
+ if(r.ok&&(dirty||drag.size||now-reflectionStamp>125)){gl.bindFramebuffer(gl.FRAMEBUFFER,r.fb);gl.viewport(0,0,r.w,r.h);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);drawMeshes(list,tint,true);gl.bindFramebuffer(gl.FRAMEBUFFER,null);reflectionStamp=now}
+ gl.viewport(0,0,C.width,C.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);drawMeshes(list,tint,false);
+ gl.useProgram(waterProgram);let u=waterUniforms;gl.uniform2f(u.cam,ca,sa);gl.uniform2f(u.fit,2*scale/W,2*scale/H);gl.uniform1f(u.level,pitch);gl.uniform2f(u.viewport,C.width,C.height);gl.uniform1f(u.clock,time%600);gl.uniform1f(u.season,season);gl.uniform1f(u.day,light);gl.uniform1f(u.reflectOK,r.ok?1:0);gl.activeTexture(gl.TEXTURE0);gl.bindTexture(gl.TEXTURE_2D,r.tex);gl.uniform1i(u.reflected,0);
+ let b=meshBuffer(waterMesh);gl.bindBuffer(gl.ARRAY_BUFFER,b.buf);let loc=gl.getAttribLocation(waterProgram,'p');for(let name of ['p','n','k']){let a=gl.getAttribLocation(prog,name);if(a!==loc)gl.disableVertexAttribArray(a)}gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,3,gl.FLOAT,false,36,0);gl.drawArrays(gl.TRIANGLES,0,b.n);
+}
+// Non-WebGL devices retain a layered pond, softly distorted architectural reflections and fine ripples.
+function paintCanvasWater(){
+ let pts=pondBoundary.map(project);ctx.save();ctx.beginPath();pts.forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.clip();
+ const c=project([0,WATER_Y,.15]),g=ctx.createRadialGradient(c[0],c[1],scale*.25,c[0],c[1],scale*6.8);
+ let colors=light===2?['#102b43','#1a4156','#42667b']:light===1?['#24535c','#4e867f','#b1ab7f']:season===3?['#317a94','#75b8bf','#b9ded6']:['#225f70','#4f9f99','#a6d7be'];g.addColorStop(0,colors[0]);g.addColorStop(.55,colors[1]);g.addColorStop(1,colors[2]);ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ let poly=(ps,color,alpha)=>{ctx.globalAlpha=alpha;ctx.fillStyle=color;ctx.beginPath();ps.map(p=>project([p[0],2*WATER_Y-p[1],p[2]])).forEach((p,i)=>i?ctx.lineTo(p[0],p[1]):ctx.moveTo(p[0],p[1]));ctx.closePath();ctx.fill()};
+ // Render reflected silhouettes in short bands to break their edges into wavelets.
+ for(let [x,z,w,d,h] of [[-3.30,-1.9,2.42,1.72,1.35],[3.25,-2.32,2.65,1.90,1.28],[-4.12,.73,2.18,1.44,1.21],[4.13,.63,2.18,1.47,1.23],[.05,-3.38,2.43,1.42,1.34],[-3.55,3.02,1.45,1.30,1.02]]){
+  for(let j=0;j<12;j++){let y=.16+h*j/12,Y=.16+h*(j+1)/12,dx=.045*Math.sin(j*2.4+x);poly([[x-w/2+dx,y,z+d/2],[x+w/2+dx,y,z+d/2],[x+w/2+dx,Y,z+d/2],[x-w/2+dx,Y,z+d/2]],light===2?'#608498':'#e0d6b5',light===2?.20:.34);if(light===2&&lamps&&j<8)poly([[x-.3+dx,y,z+d/2],[x+.3+dx,y,z+d/2],[x+.3+dx,Y,z+d/2],[x-.3+dx,Y,z+d/2]],'#e6a644',.36)}
+  poly([[x-w*.65,h+.15,z+d*.65],[x+w*.65,h+.15,z+d*.65],[x+w*.28,h+.72,z],[x-w*.28,h+.72,z]],'#203d47',.34);
+ }
+ for(let i=0;i<14;i++){let x=-1.75+i*.25,y=.18+.72*Math.cos(x/1.8*Math.PI/2);poly([[x,y,1.82],[x+.27,y,1.82],[x+.27,y-.22,1.82],[x,y-.22,1.82]],'#d0c5ae',.30)}
+ ctx.globalAlpha=1;let seed=151;const rand=()=>{seed=(Math.imul(seed,1664525)+1013904223)>>>0;return seed/4294967296};
+ for(let i=0;i<225;i++){let x=(rand()-.5)*13.8,z=(rand()-.5)*9.6,l=.08+rand()*.40;let a=project([x,WATER_Y,z]),b=project([x+l,WATER_Y,z+.025]),m=project([x+l*.53,WATER_Y,z+.025+.018*Math.sin(i)]);ctx.beginPath();ctx.moveTo(a[0],a[1]);ctx.quadraticCurveTo(m[0],m[1],b[0],b[1]);ctx.lineWidth=.45+rand()*.65;ctx.strokeStyle=light===2?'rgba(155,198,232,.17)':light===1?'rgba(255,221,170,.23)':'rgba(219,254,246,.27)';ctx.stroke()}
+ ctx.restore();
+}
+
 // The non-WebGL path caches the garden and its depth map. Moving figures/fish do not repaint
 // tens of thousands of static roof and landscape triangles for every animation frame.
 let canvasCache=null;
 function drawCanvasFallback(list,tint){
- const key=[W,H,C.width,C.height,yaw,pitch,zoom,light,season].join(':');
+ const key=[W,H,C.width,C.height,yaw,pitch,zoom,light,season,lamps].join(':');
  const sun=unit([-.45,.85,.65]),cell=2,dw=Math.ceil(W/cell),dh=Math.ceil(H/cell);
- function faces(items){let out=[];for(let [m,x,z,y,r,override] of items){let lt=override||tint,c=Math.cos(r),s=Math.sin(r);for(let f of m){let ps=[f.a,f.b,f.c].map(p=>project([p[0]*c-p[2]*s+x,p[1]+y,p[0]*s+p[2]*c+z]));let area=(ps[1][0]-ps[0][0])*(ps[2][1]-ps[0][1])-(ps[1][1]-ps[0][1])*(ps[2][0]-ps[0][0]);if(Math.abs(area)<.025)continue;out.push({ps,d:(ps[0][2]+ps[1][2]+ps[2][2])/3,area,col:f.k.map((v,i)=>Math.round(v*lt[i]*(.67+.33*Math.max(0,dot(f.n,sun)))*255))})}}return out.sort((a,b)=>a.d-b.d)}
+ function faces(items){let out=[];for(let [m,x,z,y,r,override] of items){let lt=override||tint,c=Math.cos(r),s=Math.sin(r);for(let f of m){let ps=[f.a,f.b,f.c].map(p=>project([p[0]*c-p[2]*s+x,p[1]+y,p[0]*s+p[2]*c+z]));let area=(ps[1][0]-ps[0][0])*(ps[2][1]-ps[0][1])-(ps[1][1]-ps[0][1])*(ps[2][0]-ps[0][0]);if(Math.abs(area)<.025)continue;out.push({isWater:m===waterMesh,ps,d:(ps[0][2]+ps[1][2]+ps[2][2])/3,area,col:f.k.map((v,i)=>Math.round(v*lt[i]*(.67+.33*Math.max(0,dot(f.n,sun)))*255))})}}return out.sort((a,b)=>a.d-b.d)}
  function paint(f,stroke){ctx.beginPath();ctx.moveTo(f.ps[0][0],f.ps[0][1]);ctx.lineTo(f.ps[1][0],f.ps[1][1]);ctx.lineTo(f.ps[2][0],f.ps[2][1]);ctx.closePath();ctx.fillStyle='rgb('+f.col.join(',')+')';ctx.fill();if(stroke){ctx.strokeStyle=ctx.fillStyle;ctx.lineWidth=.25;ctx.stroke()}}
  if(!canvasCache||canvasCache.key!==key){
-  ctx.clearRect(0,0,W,H);const depth=new Float32Array(dw*dh);depth.fill(-Infinity);
-  for(let f of faces([list[0]])){paint(f,true);let [a,b,c]=f.ps;
+  ctx.clearRect(0,0,W,H);paintCanvasWater();const depth=new Float32Array(dw*dh);depth.fill(-Infinity);
+  for(let f of faces([list[0],[waterMesh,0,0,0,0]])){if(!f.isWater)paint(f,true);let [a,b,c]=f.ps;
    let minx=Math.max(0,Math.floor(Math.min(a[0],b[0],c[0])/cell)),maxx=Math.min(dw-1,Math.floor(Math.max(a[0],b[0],c[0])/cell)),miny=Math.max(0,Math.floor(Math.min(a[1],b[1],c[1])/cell)),maxy=Math.min(dh-1,Math.floor(Math.max(a[1],b[1],c[1])/cell));
    for(let yy=miny;yy<=maxy;yy++)for(let xx=minx;xx<=maxx;xx++){let px=(xx+.5)*cell,py=(yy+.5)*cell,u=((px-a[0])*(c[1]-a[1])-(py-a[1])*(c[0]-a[0]))/f.area,v=((b[0]-a[0])*(py-a[1])-(b[1]-a[1])*(px-a[0]))/f.area;if(u>=-.025&&v>=-.025&&u+v<=1.025){let dd=a[2]+u*(b[2]-a[2])+v*(c[2]-a[2]);let index=yy*dw+xx;if(dd>depth[index])depth[index]=dd}}
   }
@@ -306,7 +400,7 @@ function drawCanvasFallback(list,tint){
  for(let f of faces(list.slice(1))){let x=Math.floor((f.ps[0][0]+f.ps[1][0]+f.ps[2][0])/(3*cell)),y=Math.floor((f.ps[0][1]+f.ps[1][1]+f.ps[2][1])/(3*cell));if(x<0||x>=dw||y<0||y>=dh)continue;if(f.d>=depth[y*dw+x]-.085)paint(f,false)}
 }
 function draw(){if(!W||!H)return;ca=Math.cos(yaw);sa=Math.sin(yaw);cp=Math.cos(pitch);sp=Math.sin(pitch);scale=Math.min(W/15.4,H/9.5)*zoom;let tint=[[1,1,1],[1,.83,.64],[.34,.47,.68]][light],list=instances();
-if(gl){gl.viewport(0,0,C.width,C.height);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.uniform2f(uniforms.cam,Math.cos(yaw),Math.sin(yaw));gl.uniform2f(uniforms.fit,2*scale/W,2*scale/H);gl.uniform1f(uniforms.level,pitch);gl.uniform3fv(uniforms.tint,tint);for(let [m,x,z,y,r,override] of list){gl.uniform3fv(uniforms.tint,override||tint);let b=buffers.get(m);if(!b){let data=new Float32Array(m.length*27),o=0;for(let f of m)for(let p of [f.a,f.b,f.c]){data.set(p,o);data.set(f.n,o+3);data.set(f.k,o+6);o+=9}b={buf:gl.createBuffer(),n:data.length/9};gl.bindBuffer(gl.ARRAY_BUFFER,b.buf);gl.bufferData(gl.ARRAY_BUFFER,data,gl.STATIC_DRAW);buffers.set(m,b)}gl.bindBuffer(gl.ARRAY_BUFFER,b.buf);for(let [i,n] of ['p','n','k'].entries()){let loc=gl.getAttribLocation(prog,n);gl.enableVertexAttribArray(loc);gl.vertexAttribPointer(loc,3,gl.FLOAT,false,36,i*12)}gl.uniform2f(uniforms.shift,x,z);gl.uniform2f(uniforms.rot,Math.cos(r),Math.sin(r));gl.uniform1f(uniforms.elev,y);gl.drawArrays(gl.TRIANGLES,0,b.n)}}
+if(gl)drawWebGL(list,tint);
 else if(ctx){drawCanvasFallback(list,tint)}
 if(dirty||motion||drag.size){const anchors=[[-3.3,3.55,-1.9],[3.25,3.42,-2.32],[-4.12,2.42,.73],[4.13,2.43,.63],[-3.55,2.35,3.02],[.05,2.55,-3.38]];
 const placed=[];[...pins.children].forEach((b,i)=>{let p=project(anchors[i%anchors.length]),x=Math.max(52,Math.min(W-52,p[0])),y=Math.max(34,Math.min(H-8,p[1]));for(let j=0;j<8&&placed.some(([px,py])=>Math.abs(px-x)<98&&Math.abs(py-y)<29);j++){y-=30;if(y<32){y=Math.min(H-8,p[1]+30*(j+1));x=Math.max(52,Math.min(W-52,x+(i%2?17:-17)))}}placed.push([x,y]);b.style.left=x+'px';b.style.top=y+'px'});}dirty=false}
@@ -323,13 +417,13 @@ groups.forEach((g,i)=>{let b=document.createElement('button');b.textContent=g.ic
 // Layout preferences do not affect original navigation anchors; the direct buttons bypass category selection.
 const direct=q('.direct');for(const g of groups)for(const it of g.items){let b=document.createElement('button');b.textContent=it.ic+' '+it.name;b.onclick=()=>open(g.id,it.k);direct.append(b)}
 function applyLayout(){const v=q('.view');pins.hidden=layout!=='house';q('.groups').hidden=layout!=='house';direct.hidden=layout==='house'||layout==='scene';if(layout==='above')v.before(direct);if(layout==='below')v.after(direct);q('.sub').hidden=layout!=='house'||focus<0}
-function replaceSeason(n){if(n===season)return;season=n;if(gl){let old=buffers.get(staticMesh);if(old)gl.deleteBuffer(old.buf);buffers.delete(staticMesh);for(let m of people.values()){let b=buffers.get(m);if(b)gl.deleteBuffer(b.buf);buffers.delete(m)}}people.clear();staticMesh=buildGarden();canvasCache=null;sync()}
+function replaceSeason(n){if(n===season)return;season=n;if(gl){let old=buffers.get(staticMesh);if(old)gl.deleteBuffer(old.buf);buffers.delete(staticMesh);let wb=buffers.get(waterMesh);if(wb)gl.deleteBuffer(wb.buf);buffers.delete(waterMesh);for(let m of people.values()){let b=buffers.get(m);if(b)gl.deleteBuffer(b.buf);buffers.delete(m)}}people.clear();staticMesh=buildGarden();canvasCache=null;sync()}
 ctrl('season').onchange=e=>replaceSeason(+e.target.value);ctrl('layout').onchange=e=>{layout=e.target.value;applyLayout();sync()};ctrl('lamps').onclick=()=>{lamps=!lamps;sync()};ctrl('life').onclick=()=>{activity=!activity;last=0;sync()};
 ctrl('motion').onclick=()=>{motion=!motion;last=0;sync()};ctrl('light').onchange=e=>{light=+e.target.value;sync()};ctrl('minus').onclick=()=>{zoom=Math.max(.65,zoom-.1);sync()};ctrl('plus').onclick=()=>{zoom=Math.min(2,zoom+.1);sync()};ctrl('reset').onclick=()=>{zoom=1;yaw=.45;pitch=.57;sync()};
 C.addEventListener('pointerdown',e=>{drag.set(e.pointerId,[e.clientX,e.clientY]);try{C.setPointerCapture(e.pointerId)}catch(_){}if(drag.size===2){let [a,b]=[...drag.values()];pinch=Math.hypot(a[0]-b[0],a[1]-b[1])}wake()});C.addEventListener('pointermove',e=>{if(!drag.has(e.pointerId))return;let a=drag.get(e.pointerId);drag.set(e.pointerId,[e.clientX,e.clientY]);if(drag.size===2){let [u,v]=[...drag.values()],n=Math.hypot(u[0]-v[0],u[1]-v[1]);zoom=Math.max(.65,Math.min(2,zoom*n/Math.max(1,pinch)));pinch=n}else{yaw+=(e.clientX-a[0])*.009;pitch=Math.max(.25,Math.min(1.15,pitch+(e.clientY-a[1])*.006))}sync()});for(let e of ['pointerup','pointercancel','lostpointercapture'])C.addEventListener(e,x=>{drag.delete(x.pointerId);pinch=0;dirty=true;wake()});C.addEventListener('wheel',e=>{e.preventDefault();zoom=Math.max(.65,Math.min(2,zoom*Math.exp(-e.deltaY*.002)));sync()},{passive:false});
 const ro=new ResizeObserver(resize);ro.observe(C);const io=new IntersectionObserver(es=>{visible=es[0].isIntersecting;if(visible){dirty=true;wake()}else{cancelAnimationFrame(raf);raf=0;last=0}});io.observe(host);const vis=()=>{if(document.hidden){cancelAnimationFrame(raf);raf=0;last=0}else{dirty=true;wake()}};document.addEventListener('visibilitychange',vis);q('.note').textContent=T('拖曳旋轉 · 雙指縮放 · 可選房屋標籤或獨立選單','Drag to orbit · pinch to zoom · choose menu layout','អូសដើម្បីបង្វិល · ជ្រើសរចនាប័ទ្មម៉ឺនុយ');
 applyLayout();sync();resize();
-return {stop(){dead=true;cancelAnimationFrame(raf);ro.disconnect();io.disconnect();document.removeEventListener('visibilitychange',vis);if(gl){for(let b of buffers.values())gl.deleteBuffer(b.buf);gl.deleteProgram(prog);gl.getExtension('WEBGL_lose_context')?.loseContext()}sh.replaceChildren()},resume(){last=0;dirty=true;resize();wake()}};
+return {stop(){dead=true;cancelAnimationFrame(raf);ro.disconnect();io.disconnect();document.removeEventListener('visibilitychange',vis);if(gl){for(let b of buffers.values())gl.deleteBuffer(b.buf);gl.deleteProgram(prog);if(waterProgram)gl.deleteProgram(waterProgram);freeReflection();gl.getExtension('WEBGL_lose_context')?.loseContext()}sh.replaceChildren()},resume(){last=0;dirty=true;resize();wake()}};
 }};
 })();
 // HRA Portal home integration — preserve original module anchors, local curtain preferences and fullscreen API.
@@ -399,3 +493,4 @@ function init(){
 }
 if(d.readyState==='loading')d.addEventListener('DOMContentLoaded',init,{once:true});else init();
 })();
+
